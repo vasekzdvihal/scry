@@ -11,6 +11,8 @@ export const ACTIVITY_TIMEOUT_MS = 15 * MINUTE_MS;
 const FIX_TITLE = /^(fix|hotfix|bugfix|revert)\b/i;
 
 export interface Inputs {
+  /** Range start. Sessions that began before it are not counted again. */
+  sinceMs?: number;
   claude?: ClaudeData;
   prs?: PullRequest[];
   commits?: Commit[];
@@ -29,6 +31,8 @@ export interface Row {
   totalTokens: number | null;
   // Cost
   costUsd: number | null;
+  /** Part of costUsd spent by automated (Agent SDK) sessions. */
+  botCostUsd: number | null;
   // Impact
   claudePrs: number | null;
   mergedPrs: number | null;
@@ -69,6 +73,7 @@ interface Bucket {
   outputTokens: number;
   totalTokens: number;
   costUsd: number;
+  botCostUsd: number;
   claudePrs: number;
   prs: PullRequest[];
   commits: number;
@@ -78,7 +83,7 @@ interface Bucket {
 function emptyBucket(): Bucket {
   return {
     prompts: 0, sessions: 0, autoSessions: 0, wallMs: 0, agentMs: 0, outputTokens: 0, totalTokens: 0,
-    costUsd: 0, claudePrs: 0, prs: [], commits: 0, aiCommits: 0,
+    costUsd: 0, botCostUsd: 0, claudePrs: 0, prs: [], commits: 0, aiCommits: 0,
   };
 }
 
@@ -99,6 +104,7 @@ function toRow(label: string, b: Bucket, inputs: Inputs): Row {
     outputTokens: c(b.outputTokens),
     totalTokens: c(b.totalTokens),
     costUsd: c(b.costUsd),
+    botCostUsd: c(b.botCostUsd),
     claudePrs: c(b.claudePrs),
     mergedPrs: hasPrs ? merged : null,
     leadTimeP50Hours: hasPrs ? percentile(leadTimes, 0.5) : null,
@@ -140,7 +146,11 @@ export function buildReport(inputs: Inputs): Report {
       both(p.ts, (b) => b.prompts++);
       project(p.project).prompts++;
     }
-    for (const s of claude.sessions.values()) both(s.firstTs, (b) => (s.automated ? b.autoSessions++ : b.sessions++));
+    for (const s of claude.sessions.values()) {
+      if (s.firstTs < (inputs.sinceMs ?? 0)) continue;
+      both(s.firstTs, (b) => (s.automated ? b.autoSessions++ : b.sessions++));
+    }
+    const automated = (sessionId: string): boolean => claude.sessions.get(sessionId)?.automated === true;
     for (const l of claude.prLinks) both(l.ts, (b) => b.claudePrs++);
     for (const t of claude.turns) {
       const cost = costOf(t.model, t.usage, t.fast);
@@ -149,13 +159,14 @@ export function buildReport(inputs: Inputs): Report {
         b.outputTokens += t.usage.output;
         b.totalTokens += totalTokens(t.usage);
         b.costUsd += cost ?? 0;
+        if (automated(t.sessionId)) b.botCostUsd += cost ?? 0;
       });
       project(t.project).costUsd += cost ?? 0;
     }
 
     // Wall time: when you and Claude were active in any session you started (union of sessions).
     const yours = (t: { sessionId: string; sidechain: boolean }): boolean =>
-      !t.sidechain && claude.sessions.get(t.sessionId)?.automated !== true;
+      !t.sidechain && !automated(t.sessionId);
     const mainTs = [...claude.prompts.map((p) => p.ts), ...claude.turns.filter(yours).map((t) => t.ts)];
     for (const [key, ms] of activeMsByKey(mainTs, ACTIVITY_TIMEOUT_MS, weekStart)) {
       const b = weeks.get(key) ?? emptyBucket();

@@ -16,10 +16,19 @@ Requires Node 22.18 or later (it runs TypeScript directly) and, for PR data, the
 
 ```bash
 pnpm install
-pnpm start                       # last 30 days
+pnpm start                       # sync, then the last 30 days as a table
+pnpm start dashboard --open      # sync, then an HTML dashboard of the last 26 weeks
+pnpm start sync                  # only sync
 pnpm start --days 90 --json out/snapshot.json
+pnpm start --no-sync             # only the data already in the store
 pnpm start --skip github         # no network
 ```
+
+The first sync reads every transcript and fetches a year of GitHub PRs and git commits (`--backfill-days`). That takes about a minute. Later syncs read only new transcript lines and the last few days of PRs and commits, so they take a few seconds.
+
+**History store.** Data goes into `~/.scry/scry.db` (SQLite, built into Node). Claude Code deletes transcripts after 30 days by default (`cleanupPeriodDays`). Run a sync at least every few weeks to keep the history. A daily sync is best.
+
+**Dashboard.** `out/dashboard.html` is one self-contained file with no network access. It has stat tiles (the last 4 full weeks vs. the 4 before), a 52-week activity calendar, weekly charts, breakdowns, and a table view. It follows your system's light or dark mode.
 
 Example columns:
 
@@ -30,7 +39,7 @@ Example columns:
 | Wall h | Time you worked with Claude. A gap over 15 min counts as a break. |
 | Agent h | The same, per session and subagent, summed. Parallel agents add up. |
 | Parallel | Agent h ÷ Wall h |
-| API $ | What the tokens would cost at API list prices. This is not your subscription bill. |
+| API $ / Bot $ | What the tokens would cost at API list prices, and the part spent by Auto sessions. This is not your subscription bill. |
 | Claude PRs | PRs that Claude Code opened |
 | Merged PRs, Lead p50 h, Lines | Your merged GitHub PRs, median open → merge time, lines changed |
 | Commits, AI commits | Your local commits, and the share with an AI `Co-authored-by` trailer |
@@ -39,7 +48,7 @@ Example columns:
 
 ## Data sources
 
-All reads are local or go through your own `gh` login. Nothing is uploaded.
+All reads are local or go through your own `gh` login. Nothing is uploaded. The store and the dashboard stay on your machine (`out/` is gitignored).
 
 | Source | Where |
 |---|---|

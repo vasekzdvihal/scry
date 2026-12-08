@@ -1,104 +1,122 @@
 #!/usr/bin/env node
+import { execFile } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { renderDashboard } from './dashboard.ts';
 import { type Inputs, buildReport } from './metrics.ts';
 import { renderReport } from './report.ts';
-import { readClaudeTranscripts } from './sources/claude.ts';
-import { collectCommits } from './sources/git.ts';
-import { fetchMergedPrs } from './sources/github.ts';
-import { DAY_MS, ymd } from './time.ts';
+import { DEFAULT_DB, Store } from './store.ts';
+import { type SyncOptions, sync } from './sync.ts';
+import { DAY_MS, weekStart, ymd } from './time.ts';
 
 const HELP = `scry — personal engineering metrics for agent-driven work
 
-Usage: scry [options]
+Usage:
+  scry [report]      Sync, then print the weekly table (default)
+  scry sync          Only bring the local history store up to date
+  scry dashboard     Sync, then write an HTML dashboard
 
 Options:
-  --days <n>          Look back n days (default 30)
-  --since <date>      Start date YYYY-MM-DD (overrides --days)
-  --skip <list>       Sources to skip: claude,github,git
-  --claude-dir <dir>  Claude Code transcripts (default ~/.claude/projects)
-  --roots <list>      Folders to scan for git repos (default ~/source)
-  --json <file>       Also write the report as JSON
-  -h, --help          Show this help
+  --days <n>            Range in days (report: 30, dashboard: 182)
+  --since <date>        Start date YYYY-MM-DD. With sync: re-fetch GitHub and git from this date.
+  --no-sync             Use only the data already in the store
+  --skip <list>         Sources to skip: claude,github,git
+  --backfill-days <n>   First sync: how far back to fetch GitHub and git (default 365)
+  --db <file>           History store (default ~/.scry/scry.db)
+  --claude-dir <dir>    Claude Code transcripts (default ~/.claude/projects)
+  --roots <list>        Folders to scan for git repos (default ~/source)
+  --json <file>         report: also write the report as JSON
+  --out <file>          dashboard: output file (default out/dashboard.html)
+  --open                dashboard: open the file in the browser
+  -h, --help            Show this help
 `;
 
 const log = (msg: string): void => void process.stderr.write(`${msg}\n`);
 
-async function timed<T>(label: string, f: () => Promise<T>): Promise<T | undefined> {
-  const start = Date.now();
-  try {
-    const value = await f();
-    log(`  ✓ ${label} (${((Date.now() - start) / 1000).toFixed(1)}s)`);
-    return value;
-  } catch (err) {
-    log(`  ✗ ${label}: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`);
-    return undefined;
-  }
+function parseDate(value: string): Date {
+  const d = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(d.getTime())) throw new Error(`Bad date: ${value} (use YYYY-MM-DD).`);
+  return d;
+}
+
+function startOfDay(ms: number): number {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
     options: {
-      days: { type: 'string', default: '30' },
+      days: { type: 'string' },
       since: { type: 'string' },
+      'no-sync': { type: 'boolean', default: false },
       skip: { type: 'string', default: '' },
+      'backfill-days': { type: 'string', default: '365' },
+      db: { type: 'string', default: DEFAULT_DB },
       'claude-dir': { type: 'string', default: path.join(os.homedir(), '.claude', 'projects') },
       roots: { type: 'string', default: path.join(os.homedir(), 'source') },
       json: { type: 'string' },
+      out: { type: 'string', default: path.join('out', 'dashboard.html') },
+      open: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' },
     },
   });
-  if (values.help) {
+  const command = positionals[0] ?? 'report';
+  if (values.help || !['report', 'sync', 'dashboard'].includes(command)) {
     process.stdout.write(HELP);
+    if (!values.help) process.exitCode = 1;
     return;
   }
 
-  const untilMs = Date.now();
-  const sinceDate = values.since ? new Date(`${values.since}T00:00:00`) : new Date(untilMs - Number(values.days) * DAY_MS);
-  if (Number.isNaN(sinceDate.getTime())) throw new Error(`Bad --since or --days value.`);
-  const since = new Date(sinceDate.getFullYear(), sinceDate.getMonth(), sinceDate.getDate());
-  const sinceMs = since.getTime();
+  const days = Number(values.days ?? (command === 'dashboard' ? 182 : 30));
+  const backfillDays = Number(values['backfill-days']);
+  if (!(days > 0) || !(backfillDays > 0)) throw new Error('--days and --backfill-days must be positive numbers.');
+  const since = values.since ? parseDate(values.since) : undefined;
   const skip = new Set(values.skip.split(',').map((s) => s.trim()).filter(Boolean));
-  const range = `${ymd(since)} → ${ymd(new Date(untilMs))}`;
 
-  log(`Collecting ${range}`);
-  const inputs: Inputs = {};
-  const [claude, prs, git] = await Promise.all([
-    skip.has('claude')
-      ? undefined
-      : timed('Claude Code transcripts', () => readClaudeTranscripts(values['claude-dir'], sinceMs, untilMs)),
-    skip.has('github') ? undefined : timed('GitHub merged PRs (gh)', () => fetchMergedPrs(ymd(since), log)),
-    skip.has('git')
-      ? undefined
-      : timed('Local git commits', () =>
-          collectCommits(values.roots.split(','), since.toISOString(), new Date(untilMs).toISOString()),
-        ),
-  ]);
-  if (claude) inputs.claude = claude;
-  if (prs) inputs.prs = prs;
-  if (git) inputs.commits = git.commits;
+  const store = new Store(values.db);
+  try {
+    if (!values['no-sync']) {
+      const opts: SyncOptions = { claudeDir: values['claude-dir'], roots: values.roots.split(','), skip, backfillDays, log };
+      // Only `scry sync --since` re-fetches history; for report and dashboard, --since is the view range.
+      if (command === 'sync' && since) opts.since = since;
+      await sync(store, opts);
+    }
+    if (command === 'sync') return;
 
-  const report = buildReport(inputs);
-  process.stdout.write(`\n${renderReport(report, range)}`);
+    const untilMs = Date.now();
+    let sinceMs = since ? since.getTime() : startOfDay(untilMs - days * DAY_MS);
+    if (command === 'dashboard') sinceMs = parseDate(weekStart(sinceMs)).getTime(); // Whole weeks.
 
-  if (values.json) {
-    const file = path.resolve(values.json);
+    const inputs: Inputs = { sinceMs };
+    if (!skip.has('claude')) inputs.claude = store.loadClaude(sinceMs, untilMs);
+    if (!skip.has('github')) inputs.prs = store.loadPrs(sinceMs, untilMs);
+    if (!skip.has('git')) inputs.commits = store.loadCommits(sinceMs, untilMs);
+    const report = buildReport(inputs);
+
+    if (command === 'report') {
+      process.stdout.write(`\n${renderReport(report, `${ymd(new Date(sinceMs))} → ${ymd(new Date(untilMs))}`)}`);
+      if (values.json) {
+        const file = path.resolve(values.json);
+        await mkdir(path.dirname(file), { recursive: true });
+        const snapshot = { generatedAt: new Date(untilMs).toISOString(), since: new Date(sinceMs).toISOString(), ...report };
+        await writeFile(file, `${JSON.stringify(snapshot, null, 2)}\n`);
+        log(`Wrote ${file}`);
+      }
+      return;
+    }
+
+    const file = path.resolve(values.out);
     await mkdir(path.dirname(file), { recursive: true });
-    const snapshot = {
-      generatedAt: new Date(untilMs).toISOString(),
-      since: since.toISOString(),
-      until: new Date(untilMs).toISOString(),
-      sources: {
-        claude: claude ? { files: claude.filesRead, sessions: claude.sessions.size } : null,
-        github: prs ? { mergedPrs: prs.length } : null,
-        git: git ? { repos: git.repos, commits: git.commits.length } : null,
-      },
-      ...report,
-    };
-    await writeFile(file, `${JSON.stringify(snapshot, null, 2)}\n`);
+    const calendarPrompts = skip.has('claude') ? [] : store.promptTimestamps(untilMs - 371 * DAY_MS, untilMs);
+    await writeFile(file, renderDashboard(report, inputs, { sinceMs, untilMs, historyStart: store.firstEventTs(), calendarPrompts }));
     log(`Wrote ${file}`);
+    if (values.open) execFile('open', [file]);
+  } finally {
+    store.close();
   }
 }
 

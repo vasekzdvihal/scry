@@ -1,8 +1,6 @@
-import { createReadStream } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { open, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import { type Usage, emptyUsage } from '../pricing.ts';
 
 /**
@@ -26,6 +24,8 @@ export interface Turn {
 }
 
 export interface Prompt {
+  /** Transcript record uuid: makes re-reading a file idempotent. */
+  uuid: string;
   ts: number;
   sessionId: string;
   project: string;
@@ -50,7 +50,6 @@ export interface ClaudeData {
   prompts: Prompt[];
   prLinks: PrLink[];
   sessions: Map<string, SessionInfo>;
-  filesRead: number;
 }
 
 /** Repo-ish project name from a working directory. Worktrees map to their repo. */
@@ -110,9 +109,10 @@ export class TranscriptCollector {
   private readonly projectBySession = new Map<string, string>();
   private readonly sinceMs: number;
   private readonly untilMs: number;
-  filesRead = 0;
+  /** Project of a session seen in an earlier sync, for subagent records without a cwd. */
+  projectLookup?: (sessionId: string) => string | undefined;
 
-  constructor(sinceMs: number, untilMs: number) {
+  constructor(sinceMs = 0, untilMs = Number.POSITIVE_INFINITY) {
     this.sinceMs = sinceMs;
     this.untilMs = untilMs;
   }
@@ -138,7 +138,7 @@ export class TranscriptCollector {
       return;
     }
 
-    let project = this.projectBySession.get(sessionId);
+    let project = this.projectBySession.get(sessionId) ?? this.projectLookup?.(sessionId);
     if (rec.cwd) {
       project = projectFromCwd(rec.cwd);
       if (!rec.isSidechain) this.projectBySession.set(sessionId, project);
@@ -157,7 +157,7 @@ export class TranscriptCollector {
 
     if (rec.type === 'user') {
       if (!rec.isSidechain && !rec.isMeta && !isAutomated(rec) && isHumanPrompt(rec)) {
-        this.prompts.push({ ts, sessionId, project });
+        this.prompts.push({ uuid: rec.uuid ?? `${sessionId}:${ts}`, ts, sessionId, project });
       }
       return;
     }
@@ -202,7 +202,6 @@ export class TranscriptCollector {
       prompts: this.prompts,
       prLinks: [...this.prLinks.values()],
       sessions: this.sessions,
-      filesRead: this.filesRead,
     };
   }
 }
@@ -219,21 +218,28 @@ function isHumanPrompt(rec: RawRecord): boolean {
   return typeof content === 'string' && !content.startsWith('<');
 }
 
-export async function readClaudeTranscripts(
-  dir: string,
-  sinceMs: number,
-  untilMs: number,
-): Promise<ClaudeData> {
-  const collector = new TranscriptCollector(sinceMs, untilMs);
+/** All transcript files below `dir`, main sessions and subagents. */
+export async function listTranscriptFiles(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { recursive: true });
-  for (const rel of entries) {
-    if (!rel.endsWith('.jsonl')) continue;
-    const file = path.join(dir, rel);
-    const info = await stat(file);
-    if (info.mtimeMs < sinceMs) continue; // Not touched in the window: no records in it.
-    collector.filesRead++;
-    const lines = createInterface({ input: createReadStream(file), crlfDelay: Infinity });
-    for await (const line of lines) collector.addLine(line);
+  return entries.filter((rel) => rel.endsWith('.jsonl')).map((rel) => path.join(dir, rel));
+}
+
+/**
+ * Reads the complete lines of `file` from byte `offset`. A last line without a
+ * newline is still being written: it is left for the next read.
+ */
+export async function readNewLines(file: string, offset: number): Promise<{ lines: string[]; offset: number; size: number }> {
+  const handle = await open(file, 'r');
+  try {
+    const { size } = await handle.stat();
+    const start = size >= offset ? offset : 0; // A shorter file was rewritten: read it again.
+    const buffer = Buffer.alloc(size - start);
+    if (buffer.length > 0) await handle.read(buffer, 0, buffer.length, start);
+    const end = buffer.lastIndexOf(0x0a);
+    if (end < 0) return { lines: [], offset: start, size };
+    const lines = buffer.toString('utf8', 0, end).split('\n');
+    return { lines, offset: start + end + 1, size };
+  } finally {
+    await handle.close();
   }
-  return collector.result();
 }
