@@ -28,7 +28,7 @@ The first sync reads every transcript and fetches a year of PRs and git commits 
 
 **History store.** Data goes into `~/.scry/scry.db` (SQLite, built into Node). Claude Code deletes transcripts after 30 days by default (`cleanupPeriodDays`). Run a sync at least every few weeks to keep the history. A daily sync is best.
 
-**Dashboard.** `out/dashboard.html` is one self-contained file with no network access. It has stat tiles (the last 4 full weeks vs. the 4 before), a 52-week activity calendar, weekly charts, breakdowns, and a table view. It follows your system's light or dark mode.
+**Dashboard.** `out/dashboard.html` is one self-contained file with no network access. It has stat tiles (the last 4 full weeks vs. the 4 before), a 52-week activity calendar, weekly charts, breakdowns, and a table view. It follows your system's light or dark mode. Dashed marks and the "How you compare" table show published benchmarks (DX, LinearB, Anthropic). See `docs/metrics-catalog.md`.
 
 Example columns:
 
