@@ -18,7 +18,8 @@ Design rules:
 
 ```
 sources/claude.ts  ─┐  sync.ts                 store.ts                     metrics.ts      report.ts (terminal, --json)
-sources/github.ts  ─┼─▶ (incremental) ─▶ ~/.scry/scry.db (SQLite) ─▶ (weekly rows) ─▶ dashboard.ts (HTML)
+sources/github.ts  ─┤
+sources/ado.ts     ─┼─▶ (incremental) ─▶ ~/.scry/scry.db (SQLite) ─▶ (weekly rows) ─▶ dashboard.ts (HTML)
 sources/git.ts     ─┘                    sessions, prompts, turns,
                                          pr_links, prs, commits
 ```
@@ -46,7 +47,8 @@ The store holds normalized events. Views read only the store, and sources write 
 
 ### Phase 2: more sources
 
-- [ ] Azure DevOps PRs (I8), for work repos that are not on GitHub.
+- [x] Azure DevOps PRs (I8), for work repos that are not on GitHub. Reuses the Azure DevOps MCP's URL and keychain PAT, or env vars.
+- [x] Promotion PRs (develop → staging, release branches) are stored but not counted. Fix PRs are found by title or source branch.
 - [ ] Trackers: Linear, YouTrack, Notion (I9, Q9).
 - [ ] WakaTime API: the pre-agent baseline (U15).
 - [ ] Optional OpenTelemetry receiver for the official Claude Code metrics (U12, cross-check of C1).

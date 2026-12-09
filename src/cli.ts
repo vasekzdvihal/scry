@@ -20,10 +20,10 @@ Usage:
 
 Options:
   --days <n>            Range in days (report: 30, dashboard: 182)
-  --since <date>        Start date YYYY-MM-DD. With sync: re-fetch GitHub and git from this date.
+  --since <date>        Start date YYYY-MM-DD. With sync: re-fetch PRs and commits from this date.
   --no-sync             Use only the data already in the store
-  --skip <list>         Sources to skip: claude,github,git
-  --backfill-days <n>   First sync: how far back to fetch GitHub and git (default 365)
+  --skip <list>         Sources to skip: claude,github,ado,git
+  --backfill-days <n>   First sync: how far back to fetch PRs and commits (default 365)
   --db <file>           History store (default ~/.scry/scry.db)
   --claude-dir <dir>    Claude Code transcripts (default ~/.claude/projects)
   --roots <list>        Folders to scan for git repos (default ~/source)
@@ -93,7 +93,7 @@ async function main(): Promise<void> {
 
     const inputs: Inputs = { sinceMs };
     if (!skip.has('claude')) inputs.claude = store.loadClaude(sinceMs, untilMs);
-    if (!skip.has('github')) inputs.prs = store.loadPrs(sinceMs, untilMs);
+    if (!skip.has('github') || !skip.has('ado')) inputs.prs = store.loadPrs(sinceMs, untilMs).filter((p) => !skip.has(p.host));
     if (!skip.has('git')) inputs.commits = store.loadCommits(sinceMs, untilMs);
     const report = buildReport(inputs);
 

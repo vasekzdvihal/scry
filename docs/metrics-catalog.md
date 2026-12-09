@@ -42,14 +42,14 @@ This group replaces WakaTime's "time in editor".
 
 | ID | Metric | Definition | Framework | Source | Status |
 |---|---|---|---|---|---|
-| I1 | Merged PRs | PRs you authored that were merged in the period, on all GitHub orgs. | Core 4: speed · AI: impact | gh | ✅ |
+| I1 | Merged PRs | PRs you authored that were merged in the period, on all GitHub orgs and Azure DevOps projects. Promotion PRs (develop → staging and similar) are not counted. | Core 4: speed · AI: impact | gh, ado | ✅ |
 | I2 | Claude-created PRs | PRs that Claude Code opened (`pr-link` records). | AI: impact | transcripts, otel `pull_request.count` | ✅ |
 | I3 | Commits | Your non-merge commits on all local branches (author = the repo's `user.email`). | SPACE: Activity | git, otel `commit.count` | ✅ |
 | I4 | AI-assisted commit share | Share of I3 with an AI `Co-authored-by` trailer. | AI: utilization | git | ✅ |
 | I5 | Lines changed | Additions + deletions in merged PRs. Weak signal: show it, don't rank by it. | SPACE: Activity | gh, otel `lines_of_code.count` | ✅ |
-| I6 | PR lead time | PR opened → merged, median (p50). | DORA: lead time | gh | ✅ p50 · 🔜 p90 |
+| I6 | PR lead time | PR opened → merged, median (p50). | DORA: lead time | gh, ado | ✅ p50 · 🔜 p90 |
 | I7 | Cycle time | First commit → merge. | DORA: lead time | gh | 🔜 |
-| I8 | Azure DevOps PRs | I1 and I6 for repos on Azure DevOps. | Core 4: speed | ado | 🔜 |
+| I8 | Azure DevOps PRs | I1 and I6 for repos on Azure DevOps. No line counts: the API does not report them. | Core 4: speed | ado | ✅ |
 | I9 | Tasks closed | Issues you closed, by type (bug, feature, chore). Closer to "value" than a PR count. | Core 4: impact | tracker | 🔜 |
 | I10 | Deployment frequency | Releases or deployments per week. | DORA | ado, gh | 💭 |
 | I11 | Human-equivalent hours | Estimated hours a person would need for the agent's work. | AI: impact | needs a model | 💭 |
@@ -61,7 +61,7 @@ This group replaces WakaTime's "time in editor".
 
 | ID | Metric | Definition | Framework | Source | Status |
 |---|---|---|---|---|---|
-| Q1 | Fix-PR share | Merged PRs whose title starts with fix / hotfix / bugfix / revert. A cheap proxy for rework. | DORA: rework rate (proxy) | gh | ✅ |
+| Q1 | Fix-PR share | Merged PRs whose title or source branch starts with fix / hotfix / bugfix / revert. A cheap proxy for rework. | DORA: rework rate (proxy) | gh, ado | ✅ |
 | Q2 | Reverts | PRs or commits that revert earlier work. | DORA: rework rate | gh, git | 🔜 |
 | Q3 | Rework rate | Share of merged PRs followed within 7 days by a fix PR that touches the same files. | DORA: rework rate | gh | 🔜 |
 | Q4 | Change failure rate | Share of deployments that cause an incident or a hotfix. | DORA · Core 4: quality | ado, tracker | 💭 |
@@ -106,6 +106,8 @@ This group replaces WakaTime's "time in editor".
 ## Known limits
 
 - Transcripts are an internal Claude Code format. The parser reads few fields and skips unknown records, but a format change can still break it.
-- GitHub search returns at most 1000 PRs per query. Use a shorter range when you hit it.
+- GitHub search returns at most 1000 PRs per query. scry queries 30-day windows to stay under it.
+- Azure DevOps API 5.0 has no date filter for PRs, so each sync reads all your completed PRs. That is a few requests per project.
+- Promotion PRs are found by source branch name (develop, staging, main, release/…). A team with other branch names needs the list in `src/sources/pr.ts` changed.
 - Lines of code and PR counts are easy to inflate. Read them together with Q- and C-metrics.
 - Wall time measures time with an agent, not focus. A long agent run with no prompts still counts as active.

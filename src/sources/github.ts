@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import type { PullRequest } from './pr.ts';
 
 const run = promisify(execFile);
 
@@ -18,27 +19,13 @@ async function gh(args: string[]): Promise<string> {
   }
 }
 
-/** A merged pull request you authored, from GitHub search through the `gh` CLI. */
-export interface PullRequest {
-  repo: string;
-  number: number;
-  title: string;
-  url: string;
-  createdAt: number;
-  mergedAt: number;
-  additions: number;
-  deletions: number;
-  changedFiles: number;
-  commits: number;
-}
-
 const QUERY = `query($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 50, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
     nodes {
       ... on PullRequest {
-        number title url createdAt mergedAt additions deletions changedFiles
+        number title url headRefName createdAt mergedAt additions deletions changedFiles
         commits { totalCount }
         repository { nameWithOwner }
       }
@@ -55,6 +42,7 @@ interface SearchPage {
         number: number;
         title: string;
         url: string;
+        headRefName: string;
         createdAt: string;
         mergedAt: string | null;
         additions: number;
@@ -85,10 +73,12 @@ export async function fetchMergedPrs(sinceYmd: string, untilYmd: string, warn: (
     for (const n of page.nodes) {
       if (!n.mergedAt) continue;
       prs.push({
+        host: 'github',
         repo: n.repository.nameWithOwner,
         number: n.number,
         title: n.title,
         url: n.url,
+        branch: n.headRefName,
         createdAt: Date.parse(n.createdAt),
         mergedAt: Date.parse(n.mergedAt),
         additions: n.additions,

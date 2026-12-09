@@ -1,11 +1,13 @@
 import { stat } from 'node:fs/promises';
+import { type AdoConfig, fetchCompletedPrs, loadAdoConfig } from './sources/ado.ts';
 import { TranscriptCollector, listTranscriptFiles, readNewLines } from './sources/claude.ts';
 import { collectCommits } from './sources/git.ts';
 import { fetchMergedPrsChunked } from './sources/github.ts';
+import type { PullRequest } from './sources/pr.ts';
 import type { Store } from './store.ts';
 import { DAY_MS, ymd } from './time.ts';
 
-export type Source = 'claude' | 'github' | 'git';
+export type Source = 'claude' | 'github' | 'ado' | 'git';
 
 export interface SyncOptions {
   claudeDir: string;
@@ -82,6 +84,23 @@ export async function syncGithub(store: Store, opts: SyncOptions, now = Date.now
   return `${prs.length} merged PRs since ${ymd(since)}`;
 }
 
+export interface AdoDeps {
+  loadConfig: () => Promise<AdoConfig | null>;
+  fetchPrs: (cfg: AdoConfig, sinceMs: number) => Promise<PullRequest[]>;
+}
+
+const ADO_DEPS: AdoDeps = { loadConfig: () => loadAdoConfig(), fetchPrs: (cfg, since) => fetchCompletedPrs(cfg, since) };
+
+export async function syncAdo(store: Store, opts: SyncOptions, now = Date.now(), deps: AdoDeps = ADO_DEPS): Promise<string> {
+  const cfg = await deps.loadConfig();
+  if (!cfg) return 'not set up, skipped (see README)';
+  const since = startFrom(store, 'ado_synced_at', opts, now);
+  const prs = await deps.fetchPrs(cfg, since.getTime());
+  store.savePrs(prs);
+  store.setMeta('ado_synced_at', new Date(now).toISOString());
+  return `${prs.length} merged PRs since ${ymd(since)}`;
+}
+
 export async function syncGit(store: Store, opts: SyncOptions, now = Date.now()): Promise<string> {
   const since = startFrom(store, 'git_synced_at', opts, now);
   const { commits, repos } = await collectCommits(opts.roots, since.toISOString(), new Date(now).toISOString());
@@ -97,6 +116,7 @@ export async function sync(store: Store, opts: SyncOptions): Promise<Set<Source>
   // SQLite writes are synchronous, so the sources run one after another.
   if (!opts.skip.has('claude') && (await step('Claude Code transcripts', opts.log, () => syncClaude(store, opts.claudeDir)))) ok.add('claude');
   if (!opts.skip.has('github') && (await step('GitHub merged PRs', opts.log, () => syncGithub(store, opts)))) ok.add('github');
+  if (!opts.skip.has('ado') && (await step('Azure DevOps merged PRs', opts.log, () => syncAdo(store, opts)))) ok.add('ado');
   if (!opts.skip.has('git') && (await step('Local git commits', opts.log, () => syncGit(store, opts)))) ok.add('git');
   return ok;
 }

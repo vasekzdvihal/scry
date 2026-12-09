@@ -1,14 +1,11 @@
 import { costOf, priceOf, totalTokens } from './pricing.ts';
 import type { ClaudeData } from './sources/claude.ts';
 import type { Commit } from './sources/git.ts';
-import type { PullRequest } from './sources/github.ts';
+import { type PullRequest, isFixPr, isPromotionPr } from './sources/pr.ts';
 import { HOUR_MS, MINUTE_MS, activeMsByKey, percentile, weekStart } from './time.ts';
 
 /** A gap longer than this between two events counts as a break (WakaTime uses 15 min). */
 export const ACTIVITY_TIMEOUT_MS = 15 * MINUTE_MS;
-
-/** Conventional "fix"/"revert" titles. A cheap proxy for DORA rework rate. */
-const FIX_TITLE = /^(fix|hotfix|bugfix|revert)\b/i;
 
 export interface Inputs {
   /** Range start. Sessions that began before it are not counted again. */
@@ -36,6 +33,8 @@ export interface Row {
   // Impact
   claudePrs: number | null;
   mergedPrs: number | null;
+  /** Part of mergedPrs merged on Azure DevOps. */
+  adoPrs: number | null;
   leadTimeP50Hours: number | null;
   linesChanged: number | null;
   commits: number | null;
@@ -53,7 +52,7 @@ export interface Breakdown {
   agentHours: number;
   costUsd: number;
   mergedPrs: number;
-  linesChanged: number;
+  linesChanged: number | null;
 }
 
 export interface Report {
@@ -61,6 +60,8 @@ export interface Report {
   total: Row;
   projects: Breakdown[];
   repos: Breakdown[];
+  /** Promotion PRs (develop → staging and similar), left out of every PR number. */
+  promotionPrs: number;
   unknownModels: string[];
 }
 
@@ -87,6 +88,13 @@ function emptyBucket(): Bucket {
   };
 }
 
+/** Lines changed, from the PRs whose host reports them. Null when none of them does. */
+function linesOf(prs: readonly PullRequest[]): number | null {
+  const known = prs.filter((p) => p.additions !== null || p.deletions !== null);
+  if (prs.length > 0 && known.length === 0) return null;
+  return known.reduce((s, p) => s + (p.additions ?? 0) + (p.deletions ?? 0), 0);
+}
+
 function toRow(label: string, b: Bucket, inputs: Inputs): Row {
   const hasClaude = inputs.claude !== undefined;
   const hasPrs = inputs.prs !== undefined;
@@ -107,11 +115,12 @@ function toRow(label: string, b: Bucket, inputs: Inputs): Row {
     botCostUsd: c(b.botCostUsd),
     claudePrs: c(b.claudePrs),
     mergedPrs: hasPrs ? merged : null,
+    adoPrs: hasPrs ? b.prs.filter((p) => p.host === 'ado').length : null,
     leadTimeP50Hours: hasPrs ? percentile(leadTimes, 0.5) : null,
-    linesChanged: hasPrs ? b.prs.reduce((s, p) => s + p.additions + p.deletions, 0) : null,
+    linesChanged: hasPrs ? linesOf(b.prs) : null,
     commits: hasGit ? b.commits : null,
     aiCommitShare: hasGit && b.commits > 0 ? b.aiCommits / b.commits : null,
-    fixPrShare: hasPrs && merged > 0 ? b.prs.filter((p) => FIX_TITLE.test(p.title)).length / merged : null,
+    fixPrShare: hasPrs && merged > 0 ? b.prs.filter(isFixPr).length / merged : null,
     costPerMergedPr: hasClaude && hasPrs && merged > 0 ? b.costUsd / merged : null,
     parallelism: hasClaude && b.wallMs > 0 ? b.agentMs / b.wallMs : null,
   };
@@ -194,13 +203,20 @@ export function buildReport(inputs: Inputs): Report {
   }
 
   const repos = new Map<string, Breakdown>();
+  let promotionPrs = 0;
   if (prs) {
     for (const pr of prs) {
+      if (isPromotionPr(pr)) {
+        promotionPrs++;
+        continue;
+      }
       both(pr.mergedAt, (b) => b.prs.push(pr));
       let r = repos.get(pr.repo);
-      if (!r) repos.set(pr.repo, (r = { name: pr.repo, prompts: 0, agentHours: 0, costUsd: 0, mergedPrs: 0, linesChanged: 0 }));
+      if (!r) repos.set(pr.repo, (r = { name: pr.repo, prompts: 0, agentHours: 0, costUsd: 0, mergedPrs: 0, linesChanged: null }));
       r.mergedPrs++;
-      r.linesChanged += pr.additions + pr.deletions;
+      if (pr.additions !== null || pr.deletions !== null) {
+        r.linesChanged = (r.linesChanged ?? 0) + (pr.additions ?? 0) + (pr.deletions ?? 0);
+      }
     }
   }
   if (commits) {
@@ -217,6 +233,7 @@ export function buildReport(inputs: Inputs): Report {
     total: toRow('Total', total, inputs),
     projects: [...projects.values()].sort((a, b) => b.costUsd - a.costUsd),
     repos: [...repos.values()].sort((a, b) => b.mergedPrs - a.mergedPrs),
+    promotionPrs,
     unknownModels: [...unknownModels].sort(),
   };
 }
