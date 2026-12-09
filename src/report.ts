@@ -5,9 +5,10 @@ const DASH = '–';
 export function compact(n: number | null): string {
   if (n === null) return DASH;
   const abs = Math.abs(n);
-  if (abs >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-  if (abs >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (abs >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+  const short = (v: number, unit: string): string => `${v.toFixed(1).replace(/\.0$/, '')}${unit}`;
+  if (abs >= 1e9) return short(n / 1e9, 'B');
+  if (abs >= 1e6) return short(n / 1e6, 'M');
+  if (abs >= 1e3) return short(n / 1e3, 'k');
   return String(Math.round(n));
 }
 
@@ -33,6 +34,7 @@ const COLUMNS: Array<[string, (r: Row) => string]> = [
   ['Parallel', (r) => times(r.parallelism)],
   ['Out tok', (r) => compact(r.outputTokens)],
   ['API $', (r) => usd(r.costUsd)],
+  ['Bot $', (r) => usd(r.botCostUsd)],
   ['Claude PRs', (r) => compact(r.claudePrs)],
   ['Merged PRs', (r) => compact(r.mergedPrs)],
   ['Lead p50 h', (r) => fixed(r.leadTimeP50Hours)],
@@ -68,6 +70,6 @@ export function renderReport(report: Report, range: string): string {
   out +=
     '\nSessions = ones you started. Auto = sessions a script or bot started through the Agent SDK.' +
     '\nWall h = time you worked with Claude (gaps over 15 min are breaks). Agent h = the same per session and subagent, summed.' +
-    '\nAPI $ = API-list-price equivalent, not your bill. Fix PRs = titles that start with fix/revert (rework proxy).\n';
+    '\nAPI $ = API-list-price equivalent, not your bill. Bot $ = the part spent by Auto sessions. Fix PRs = titles that start with fix/revert (rework proxy).\n';
   return out;
 }

@@ -16,23 +16,14 @@ Design rules:
 
 ## Architecture
 
-Now (POC):
-
 ```
-sources/claude.ts  ─┐
-sources/github.ts  ─┼─▶ metrics.ts (weekly rows, totals, breakdowns) ─▶ report.ts (terminal) / --json
-sources/git.ts     ─┘
-```
-
-Target:
-
-```
-sources/*  ─▶  normalized events  ─▶  store (~/.scry/scry.db, SQLite)  ─▶  metrics  ─▶  views/*
-               (prompt, turn,          incremental: only new
-                pr, commit, task)      transcript lines / PRs
+sources/claude.ts  ─┐  sync.ts                 store.ts                     metrics.ts      report.ts (terminal, --json)
+sources/github.ts  ─┼─▶ (incremental) ─▶ ~/.scry/scry.db (SQLite) ─▶ (weekly rows) ─▶ dashboard.ts (HTML)
+sources/git.ts     ─┘                    sessions, prompts, turns,
+                                         pr_links, prs, commits
 ```
 
-Normalized events decouple views from sources. A new view reads only the store, and a new source writes only events.
+The store holds normalized events. Views read only the store, and sources write only events. Costs are computed from tokens at report time, so a price update applies to all history.
 
 ## Phases
 
@@ -47,10 +38,11 @@ Normalized events decouple views from sources. A new view reads only the store, 
 
 ### Phase 1: history and store
 
-- [ ] SQLite store with normalized events. Keep a per-file offset so the CLI parses only new transcript lines.
-- [ ] Daily snapshot (launchd or `/schedule`) so history survives transcript cleanup. Claude Code deletes old transcripts after a retention period.
+- [x] SQLite store with normalized events (`node:sqlite`). A per-file byte offset means a sync parses only new transcript lines.
+- [x] Backfill: all transcripts that still exist, plus 365 days of GitHub and git (`--backfill-days`).
+- [x] Idempotent upserts: dedupes prompts copied into resumed sessions, which the POC counted twice.
+- [ ] Daily sync (launchd or `/schedule`) so history survives transcript cleanup. Claude Code deletes transcripts after 30 days by default.
 - [ ] Config file `~/.scry/config.json`: roots, extra author emails, timezone, activity timeout.
-- [ ] Backfill from all transcripts that still exist.
 
 ### Phase 2: more sources
 
@@ -66,9 +58,9 @@ Each view is a separate module on top of the store. Pick metrics by ID from the 
 
 | View | What | Metrics |
 |---|---|---|
-| V1 Terminal table | Today's POC output | U1–U7, I1–I6, Q1, C1, C2 |
-| V2 HTML dashboard | Static page with weekly charts. Open it locally or publish it as a private artifact. | all ✅ and 🔜 |
-| V3 Activity calendar | GitHub-style year heatmap of prompts or agent hours | U11, U4 |
+| V1 Terminal table ✅ | `scry report` | U1–U7, I1–I6, Q1, C1, C2, C8 |
+| V2 HTML dashboard ✅ | `scry dashboard`: tiles, weekly charts, breakdowns, table view. Light and dark mode, hover tooltips. | U1, U4, U5, I1, I3, I4, I6, Q1, C1, C8 |
+| V3 Activity calendar ✅ | Part of V2: 52-week heatmap of prompts per day | U11 |
 | V4 "Wrapped" | Yearly or monthly story: top repos, records, longest streak, most expensive day | mixed |
 | V5 Status line | One line in the Claude Code status line or the Orca bar: today's prompts, agent hours, $ | U1, U5, C1 |
 | V6 Leverage card | Throughput vs. quality vs. cost on one card, framed like the DX AI framework | I1, Q1–Q3, C2, C4 |
@@ -85,12 +77,16 @@ Each view is a separate module on top of the store. Pick metrics by ID from the 
 - [ ] Apply the personal JS/TS baseline: ESLint config, pre-commit hook, GitHub Actions CI
 - [ ] Publish as a CLI (`npx scry`) if it proves useful
 
+## Decisions
+
+1. **Store:** SQLite through `node:sqlite`. It is built into Node and adds no dependency. (Decided.)
+2. **First view after the POC:** V2 HTML dashboard with the V3 calendar. V5 status line is next. (Decided by default; change it if you prefer.)
+3. **Automated sessions in cost:** shown both ways. API $ is the total, Bot $ is the bot part (C8). C2 still uses the total. (Decided by default.)
+
 ## Open decisions
 
-1. **Store:** SQLite (`node:sqlite`, built into Node) or JSON snapshots? Recommendation: SQLite. It is built in, needs no dependencies, and makes views simple queries.
-2. **First view after the POC:** V2 HTML dashboard or V5 status line? V5 is small and gives a daily glance. V2 shows trends.
-3. **Automated sessions in cost:** C2 counts bot sessions too. Should it split "your" cost from "bot" cost?
-4. **Pricing upkeep:** the price table is hand-maintained. It could read prices from a JSON file you update, or the CLI could warn when a model is missing (it does already).
+1. **Pricing upkeep:** the price table is hand-maintained. It could read prices from a JSON file you update. The CLI already warns when a model has no price.
+2. **Daily sync:** a launchd agent on this Mac, or a Claude Code scheduled task?
 
 ## Calculation notes
 

@@ -32,7 +32,7 @@ This group replaces WakaTime's "time in editor".
 | U8 | Model mix | Share of tokens and cost per model. | AI: cost | transcripts | 🔜 |
 | U9 | Tool calls | Calls per tool (Bash, Edit, MCP servers…) and per skill. | AI: utilization | transcripts, otel `tool_decision` | 🔜 |
 | U10 | Subagent share | Share of agent time and tokens spent in subagents. | — | transcripts | 🔜 |
-| U11 | Active days and streak | Days with at least one prompt. Show as a GitHub-style calendar. | SPACE: Activity | transcripts | 🔜 |
+| U11 | Active days and streak | Days with at least one prompt. Shown as a GitHub-style calendar (52 weeks). Streak not yet. | SPACE: Activity | transcripts | ✅ calendar · 🔜 streak |
 | U12 | Edit accept rate | Share of proposed edits you accepted. | AI: utilization | otel `code_edit_tool.decision` | 💭 |
 | U13 | Hour-of-day profile | When in the day you prompt. | — | transcripts | 🔜 |
 | U14 | Interruptions | How often you stop or reject an agent turn. | DevEx: feedback loops | transcripts | 💭 |
@@ -77,6 +77,7 @@ This group replaces WakaTime's "time in editor".
 |---|---|---|---|---|---|
 | C1 | API-equivalent cost | Tokens × list price per model, including cache and fast mode. Not your bill on a subscription. Prices are in `src/pricing.ts`. | AI: cost | transcripts, otel `cost.usage` | ✅ |
 | C2 | Cost per merged PR | C1 ÷ I1. Includes automated sessions, so it is an upper bound. | AI: cost | derived | ✅ |
+| C8 | Bot cost | Part of C1 spent by automated (Agent SDK) sessions. | AI: cost | transcripts | ✅ |
 | C3 | Tokens per merged PR | U7 ÷ I1. | AI: cost | derived | 🔜 |
 | C4 | Agent hourly rate | C1 ÷ U5. | AI: cost | derived | 🔜 |
 | C5 | Merged PRs per wall hour | I1 ÷ U4. Output per hour of your attention. | AI: impact | derived | 🔜 |
