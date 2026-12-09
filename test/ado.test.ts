@@ -23,16 +23,20 @@ function pr(over: Partial<PullRequest>): PullRequest {
 
 describe('PR classification', () => {
   it('finds fix PRs by title or branch', () => {
-    assert.ok(isFixPr({ title: 'fix: crash', branch: null }));
-    assert.ok(isFixPr({ title: 'Merge fix/date-picker to develop', branch: 'fix/date-picker' }));
-    assert.ok(isFixPr({ title: 'Revert "feat"', branch: 'revert-12-feat' }));
-    assert.ok(!isFixPr({ title: 'Merge feature/prefix to develop', branch: 'feature/prefix' }));
-    assert.ok(!isFixPr({ title: 'feat: fixture loader', branch: 'fixtures' }));
+    assert.ok(isFixPr({ host: 'github', title: 'fix: crash', branch: null }));
+    assert.ok(isFixPr({ host: 'ado', title: 'Merge fix/date-picker to develop', branch: 'fix/date-picker' }));
+    assert.ok(isFixPr({ host: 'ado', title: 'Merge revert-12-feat to develop', branch: 'revert-12-feat' }));
+    assert.ok(isFixPr({ host: 'github', title: 'Small change', branch: 'hotfix/crash' }));
+    assert.ok(!isFixPr({ host: 'ado', title: 'Merge hotfix-new-badge to staging', branch: 'hotfix-new-badge' }));
+    assert.ok(!isFixPr({ host: 'ado', title: 'Merge feature/prefix to develop', branch: 'feature/prefix' }));
+    assert.ok(!isFixPr({ host: 'github', title: 'feat: fixture loader', branch: 'fixtures' }));
   });
 
   it('marks PRs from long-lived branches as promotions', () => {
-    for (const branch of ['develop', 'staging', 'main', 'release/2026.12']) assert.ok(isPromotionPr({ branch }), branch);
-    for (const branch of ['feature/develop-ui', 'fix/main-menu', null]) assert.ok(!isPromotionPr({ branch }), String(branch));
+    const promotions = ['develop', 'staging', 'main', 'release/2026.12', 'merge-branch-vz', 'merge-vz-branch', 'task-ui-merge-branch-2', 'merge'];
+    for (const branch of promotions) assert.ok(isPromotionPr({ branch }), branch);
+    const work = ['feature/develop-ui', 'fix/main-menu', 'fix-merge-branches-dialog', 'merged-filters', 'task-emerge', null];
+    for (const branch of work) assert.ok(!isPromotionPr({ branch }), String(branch));
   });
 });
 

@@ -61,7 +61,7 @@ This group replaces WakaTime's "time in editor".
 
 | ID | Metric | Definition | Framework | Source | Status |
 |---|---|---|---|---|---|
-| Q1 | Fix-PR share | Merged PRs whose title or source branch starts with fix / hotfix / bugfix / revert. A cheap proxy for rework. | DORA: rework rate (proxy) | gh, ado | ✅ |
+| Q1 | Fix-PR share | Merged PRs whose title or source branch starts with fix / hotfix / bugfix / revert. On Azure DevOps a `hotfix` branch does not count, because teams use it for any change cut from a release branch. A cheap proxy for rework. | DORA: rework rate (proxy) | gh, ado | ✅ |
 | Q2 | Reverts | PRs or commits that revert earlier work. | DORA: rework rate | gh, git | 🔜 |
 | Q3 | Rework rate | Share of merged PRs followed within 7 days by a fix PR that touches the same files. | DORA: rework rate | gh | 🔜 |
 | Q4 | Change failure rate | Share of deployments that cause an incident or a hotfix. | DORA · Core 4: quality | ado, tracker | 💭 |
@@ -108,6 +108,6 @@ This group replaces WakaTime's "time in editor".
 - Transcripts are an internal Claude Code format. The parser reads few fields and skips unknown records, but a format change can still break it.
 - GitHub search returns at most 1000 PRs per query. scry queries 30-day windows to stay under it.
 - Azure DevOps API 5.0 has no date filter for PRs, so each sync reads all your completed PRs. That is a few requests per project.
-- Promotion PRs are found by source branch name (develop, staging, main, release/…). A team with other branch names needs the list in `src/sources/pr.ts` changed.
+- Promotion PRs are found by source branch name (develop, staging, main, release/…, merge-branch…). A team with other branch names needs the list in `src/sources/pr.ts` changed.
 - Lines of code and PR counts are easy to inflate. Read them together with Q- and C-metrics.
 - Wall time measures time with an agent, not focus. A long agent run with no prompts still counts as active.

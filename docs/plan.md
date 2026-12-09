@@ -48,7 +48,7 @@ The store holds normalized events. Views read only the store, and sources write 
 ### Phase 2: more sources
 
 - [x] Azure DevOps PRs (I8), for work repos that are not on GitHub. Reuses the Azure DevOps MCP's URL and keychain PAT, or env vars.
-- [x] Promotion PRs (develop → staging, release branches) are stored but not counted. Fix PRs are found by title or source branch.
+- [x] Promotion PRs (develop → staging, release branches, merge-branch syncs) are stored but not counted. Fix PRs are found by title or source branch (on Azure DevOps without `hotfix-` branches).
 - [ ] Trackers: Linear, YouTrack, Notion (I9, Q9).
 - [ ] WakaTime API: the pre-agent baseline (U15).
 - [ ] Optional OpenTelemetry receiver for the official Claude Code metrics (U12, cross-check of C1).
