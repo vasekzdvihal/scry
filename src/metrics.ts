@@ -2,7 +2,7 @@ import { costOf, priceOf, totalTokens } from './pricing.ts';
 import type { ClaudeData } from './sources/claude.ts';
 import type { Commit } from './sources/git.ts';
 import { type PullRequest, isFixPr, isPromotionPr } from './sources/pr.ts';
-import { HOUR_MS, MINUTE_MS, activeMsByKey, percentile, weekStart } from './time.ts';
+import { HOUR_MS, MINUTE_MS, activeMsByKey, percentile, weekStart, ymd } from './time.ts';
 
 /** A gap longer than this between two events counts as a break (WakaTime uses 15 min). */
 export const ACTIVITY_TIMEOUT_MS = 15 * MINUTE_MS;
@@ -20,6 +20,8 @@ export interface Row {
   label: string;
   // Utilization (DX AI framework)
   prompts: number | null;
+  /** Days with at least one prompt from you. */
+  activeDays: number | null;
   sessions: number | null;
   autoSessions: number | null;
   wallHours: number | null;
@@ -67,6 +69,7 @@ export interface Report {
 
 interface Bucket {
   prompts: number;
+  days: Set<string>;
   sessions: number;
   autoSessions: number;
   wallMs: number;
@@ -83,7 +86,7 @@ interface Bucket {
 
 function emptyBucket(): Bucket {
   return {
-    prompts: 0, sessions: 0, autoSessions: 0, wallMs: 0, agentMs: 0, outputTokens: 0, totalTokens: 0,
+    prompts: 0, days: new Set(), sessions: 0, autoSessions: 0, wallMs: 0, agentMs: 0, outputTokens: 0, totalTokens: 0,
     costUsd: 0, botCostUsd: 0, claudePrs: 0, prs: [], commits: 0, aiCommits: 0,
   };
 }
@@ -105,6 +108,7 @@ function toRow(label: string, b: Bucket, inputs: Inputs): Row {
   return {
     label,
     prompts: c(b.prompts),
+    activeDays: c(b.days.size),
     sessions: c(b.sessions),
     autoSessions: c(b.autoSessions),
     wallHours: c(b.wallMs / HOUR_MS),
@@ -152,7 +156,11 @@ export function buildReport(inputs: Inputs): Report {
   const { claude, prs, commits } = inputs;
   if (claude) {
     for (const p of claude.prompts) {
-      both(p.ts, (b) => b.prompts++);
+      const day = ymd(new Date(p.ts));
+      both(p.ts, (b) => {
+        b.prompts++;
+        b.days.add(day);
+      });
       project(p.project).prompts++;
     }
     for (const s of claude.sessions.values()) {

@@ -1,3 +1,4 @@
+import { BENCHMARKS, type Benchmark, weeklyValue } from './benchmarks.ts';
 import type { Breakdown, Inputs, Report, Row } from './metrics.ts';
 import { compact } from './report.ts';
 import { DAY_MS, ymd } from './time.ts';
@@ -103,30 +104,65 @@ interface Series {
   cls: string; // CSS class that sets the series color
 }
 
-function card(title: string, subtitle: string, svg: string, legend: Series[] = []): string {
-  const keys = legend
-    .map((s) => `<span class="key"><span class="swatch ${s.cls}"></span>${esc(s.name)}</span>`)
-    .join('');
+function card(title: string, subtitle: string, svg: string, legend: Series[] = [], refs: readonly Ref[] = []): string {
+  const keys = [
+    ...legend.map((s) => `<span class="key"><span class="swatch ${s.cls}"></span>${esc(s.name)}</span>`),
+    ...refs.map((r) => `<span class="key"><span class="swatch-ref"></span>${esc(r.label)}</span>`),
+  ].join('');
   return `<section class="card">
   <h3>${esc(title)}</h3><p class="sub">${esc(subtitle)}</p>
-  ${keys ? `<div class="legend">${keys}</div>` : ''}
+  <div class="legend">${keys}</div>
   <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">${svg}</svg>
 </section>`;
 }
 
+/** A published benchmark drawn as a dashed "ghost" line. Values are per week. */
+interface Ref {
+  label: string;
+  values: Array<number | null>;
+}
+
+const refMax = (refs: readonly Ref[]): number => Math.max(0, ...refs.flatMap((r) => r.values.map((v) => v ?? 0)));
+const refTips = (refs: readonly Ref[], i: number, fmt: Fmt): Array<[string, string]> =>
+  refs.map((r) => [r.label, r.values[i] == null ? '–' : fmt(r.values[i]!)]);
+
+/**
+ * A dashed target mark across each week's column, like a racing ghost. A constant
+ * benchmark reads as one dashed line. Named in the legend, so no label in the plot.
+ */
+function drawRefs(f: Frame, refs: readonly Ref[]): void {
+  const half = (f.band * 0.85) / 2;
+  for (const r of refs) {
+    const d = r.values
+      .map((v, i) => (v == null || v <= 0 ? '' : `M${(f.x(i) - half).toFixed(1)},${f.y(v).toFixed(1)}H${(f.x(i) + half).toFixed(1)}`))
+      .join('');
+    if (d) f.svg.push(`<path class="ref" d="${d}"/>`);
+  }
+}
+
 /** Single-series weekly columns. The latest value is labeled; the rest are in tooltips. */
-function columnChart(title: string, subtitle: string, labels: string[], values: Array<number | null>, fmt: Fmt): string {
-  const max = Math.max(0, ...values.map((v) => v ?? 0));
+function columnChart(
+  title: string,
+  subtitle: string,
+  labels: string[],
+  values: Array<number | null>,
+  fmt: Fmt,
+  refs: readonly Ref[] = [],
+): string {
+  const max = Math.max(0, refMax(refs), ...values.map((v) => v ?? 0));
   const f = frame(labels, max, fmt);
   const base = f.y(0);
   const w = barWidth(f.band);
   values.forEach((v, i) => {
+    if (v !== null && v > 0) f.svg.push(`<path class="bar s1" d="${column(f.x(i), w, f.y(v), base)}"/>`);
+  });
+  drawRefs(f, refs);
+  values.forEach((v, i) => {
     const cx = f.x(i);
-    if (v !== null && v > 0) f.svg.push(`<path class="bar s1" d="${column(cx, w, f.y(v), base)}"/>`);
     f.svg.push(
       `<rect class="hit" x="${(cx - f.band / 2).toFixed(1)}" y="${PAD.top}" width="${f.band.toFixed(1)}" height="${PLOT_H}" ${tip(
         `Week of ${shortDate(labels[i]!)}`,
-        [[title, v === null ? '–' : fmt(v)]],
+        [[title, v === null ? '–' : fmt(v)], ...refTips(refs, i, fmt)],
       )}/>`,
     );
   });
@@ -135,13 +171,20 @@ function columnChart(title: string, subtitle: string, labels: string[], values: 
   if (lv != null) {
     f.svg.push(`<text class="value" x="${f.x(last).toFixed(1)}" y="${(f.y(lv) - 6).toFixed(1)}" text-anchor="middle">${esc(fmt(lv))}</text>`);
   }
-  return card(title, subtitle, f.svg.join(''));
+  return card(title, subtitle, f.svg.join(''), [], refs);
 }
 
 /** Two series stacked in one column, with a 2px surface gap between segments. */
-function stackedChart(title: string, subtitle: string, labels: string[], series: [Series, Series], fmt: Fmt): string {
+function stackedChart(
+  title: string,
+  subtitle: string,
+  labels: string[],
+  series: [Series, Series],
+  fmt: Fmt,
+  refs: readonly Ref[] = [],
+): string {
   const totals = labels.map((_, i) => (series[0].values[i] ?? 0) + (series[1].values[i] ?? 0));
-  const f = frame(labels, Math.max(0, ...totals), fmt);
+  const f = frame(labels, Math.max(0, refMax(refs), ...totals), fmt);
   const base = f.y(0);
   const w = barWidth(f.band);
   labels.forEach((label, i) => {
@@ -151,10 +194,16 @@ function stackedChart(title: string, subtitle: string, labels: string[], series:
     const yA = f.y(a);
     if (a > 0) f.svg.push(`<path class="bar ${series[0].cls}" d="${b > 0 ? `M${cx - w / 2},${base}V${yA}H${cx + w / 2}V${base}Z` : column(cx, w, yA, base)}"/>`);
     if (b > 0) f.svg.push(`<path class="bar ${series[1].cls}" d="${column(cx, w, f.y(a + b), a > 0 ? yA - 2 : base)}"/>`);
+  });
+  drawRefs(f, refs);
+  labels.forEach((label, i) => {
+    const cx = f.x(i);
+    const a = series[0].values[i] ?? 0;
+    const b = series[1].values[i] ?? 0;
     f.svg.push(
       `<rect class="hit" x="${(cx - f.band / 2).toFixed(1)}" y="${PAD.top}" width="${f.band.toFixed(1)}" height="${PLOT_H}" ${tip(
         `Week of ${shortDate(label)}`,
-        [[series[0].name, fmt(a)], [series[1].name, fmt(b)], ['Total', fmt(a + b)]],
+        [[series[0].name, fmt(a)], [series[1].name, fmt(b)], ['Total', fmt(a + b)], ...refTips(refs, i, fmt)],
       )}/>`,
     );
   });
@@ -162,13 +211,22 @@ function stackedChart(title: string, subtitle: string, labels: string[], series:
   if (last >= 0) {
     f.svg.push(`<text class="value" x="${f.x(last).toFixed(1)}" y="${(f.y(totals[last]!) - 6).toFixed(1)}" text-anchor="middle">${esc(fmt(totals[last]!))}</text>`);
   }
-  return card(title, subtitle, f.svg.join(''), series);
+  return card(title, subtitle, f.svg.join(''), series, refs);
 }
 
 /** Lines over weeks. One tooltip per week lists every series. */
-function lineChart(title: string, subtitle: string, labels: string[], series: Series[], fmt: Fmt, fixedMax?: number): string {
-  const max = fixedMax ?? Math.max(0, ...series.flatMap((s) => s.values.map((v) => v ?? 0)));
+function lineChart(
+  title: string,
+  subtitle: string,
+  labels: string[],
+  series: Series[],
+  fmt: Fmt,
+  fixedMax?: number,
+  refs: readonly Ref[] = [],
+): string {
+  const max = fixedMax ?? Math.max(0, refMax(refs), ...series.flatMap((s) => s.values.map((v) => v ?? 0)));
   const f = frame(labels, max, fmt);
+  drawRefs(f, refs);
   for (const s of series) {
     let d = '';
     let pen = false;
@@ -195,11 +253,11 @@ function lineChart(title: string, subtitle: string, labels: string[], series: Se
     f.svg.push(
       `<g class="band" ${tip(
         `Week of ${shortDate(label)}`,
-        series.map((s): [string, string] => [s.name, s.values[i] == null ? '–' : fmt(s.values[i]!)]),
+        [...series.map((s): [string, string] => [s.name, s.values[i] == null ? '–' : fmt(s.values[i]!)]), ...refTips(refs, i, fmt)],
       )}><line class="xline" x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${PAD.top}" y2="${PAD.top + PLOT_H}"/><rect class="hit" x="${(cx - f.band / 2).toFixed(1)}" y="${PAD.top}" width="${f.band.toFixed(1)}" height="${PLOT_H}"/></g>`,
     );
   });
-  return card(title, subtitle, f.svg.join(''), series.length > 1 ? series : []);
+  return card(title, subtitle, f.svg.join(''), series.length > 1 ? series : [], refs);
 }
 
 // ── Activity calendar (V3) ───────────────────────────────────────────
@@ -292,6 +350,43 @@ function tiles(weeks: Row[]): string {
   return `<section class="tiles" aria-label="Last 4 full weeks">${html.join('')}</section>`;
 }
 
+// ── Benchmarks ───────────────────────────────────────────────────────
+
+/** Your last 4 full weeks next to each published benchmark. */
+function compareTable(weeks: Row[]): string {
+  const recent = weeks.slice(0, -1).slice(-4);
+  if (recent.length === 0) return '';
+  const total = (k: keyof Row): number | null => sum(recent, k);
+  const prs = total('mergedPrs');
+  const cost = total('costUsd');
+  const days = total('activeDays');
+  const commits = total('commits');
+  const aiCommits = recent.reduce((s, r) => s + (r.aiCommitShare ?? 0) * (r.commits ?? 0), 0);
+  const you: Record<Benchmark['unit'], number | null> = {
+    prsPerWeek: prs === null ? null : prs / recent.length,
+    usdPerActiveDay: cost === null || !days ? null : cost / days,
+    share: !commits ? null : aiCommits / commits,
+  };
+  const fmtUnit: Record<Benchmark['unit'], Fmt> = {
+    prsPerWeek: (n) => `${n < 10 ? n.toFixed(1) : Math.round(n)} / week`,
+    usdPerActiveDay: (n) => `${fmtUsd(n)} / day`,
+    share: fmtPct,
+  };
+  const rows = Object.values(BENCHMARKS).map((b: Benchmark) => {
+    const mine = you[b.unit];
+    const ratio = mine === null ? '–' : `${(mine / b.value).toFixed(mine / b.value < 10 ? 1 : 0)}×`;
+    return `<tr><td>${esc(b.metric)}</td><td class="num">${mine === null ? '–' : esc(fmtUnit[b.unit](mine))}</td><td class="num">${esc(
+      fmtUnit[b.unit](b.value),
+    )}</td><td class="num">${esc(ratio)}</td><td><a href="${esc(b.url)}" title="${esc(b.note)}">${esc(b.label.replace(/ \(.*\)$/, ''))}</a> <span class="muted">${esc(
+      `${b.source.split(',')[0]} · ${b.asOf}`,
+    )}</span></td></tr>`;
+  });
+  return `<section class="card compare">
+  <h3>How you compare</h3><p class="sub">Your last 4 full weeks against published numbers. They describe engineers in organizations, measured with other tools: a rough frame, not a grade. Hover a source for its definition.</p>
+  <div class="scroll"><table><thead><tr><th>Metric</th><th class="num">You</th><th class="num">Benchmark</th><th class="num">You ÷ benchmark</th><th>Source</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+</section>`;
+}
+
 // ── Tables ───────────────────────────────────────────────────────────
 
 function table(headers: string[], rows: string[][], numericFrom = 1): string {
@@ -369,7 +464,7 @@ h2 { font-size: 15px; font-weight: 600; margin: 32px 0 12px; }
 .card h3 { font-size: 14px; font-weight: 600; margin: 0; }
 .card .sub { color: var(--text-secondary); font-size: 12px; margin: 2px 0 8px; }
 .card svg { width: 100%; height: auto; display: block; overflow: visible; }
-.legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 18px; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
 .key { display: inline-flex; align-items: center; gap: 6px; }
 .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .swatch.s1 { background: var(--series-1); } .swatch.s2 { background: var(--series-2); }
@@ -377,9 +472,16 @@ h2 { font-size: 15px; font-weight: 600; margin: 32px 0 12px; }
 .baseline { stroke: var(--axis); stroke-width: 1; }
 .tick { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
 .tick.cal { font-size: 8px; } /* The calendar scales up about 1.4x to fill the card. */
-.value { fill: var(--text-primary); font-size: 11px; font-weight: 600; }
+.value { fill: var(--text-primary); font-size: 11px; font-weight: 600; paint-order: stroke; stroke: var(--surface-1); stroke-width: 3px; stroke-linejoin: round; }
 .bar.s1 { fill: var(--series-1); } .bar.s2 { fill: var(--series-2); }
 .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ref { fill: none; stroke: var(--text-primary); stroke-width: 1.5; stroke-dasharray: 3 2; opacity: 0.7; }
+.swatch-ref { display: inline-block; width: 14px; height: 0; border-top: 2px dashed var(--text-secondary); vertical-align: middle; margin-right: 6px; }
+.compare { margin-top: 16px; padding-bottom: 12px; }
+.compare .scroll { overflow-x: auto; }
+.compare a { color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 2px; }
+.compare a:hover { text-decoration-color: currentColor; }
+.muted { color: var(--text-secondary); }
 .line.s1 { stroke: var(--series-1); } .line.s2 { stroke: var(--series-2); }
 .dot { stroke: var(--surface-1); stroke-width: 2; }
 .dot.s1 { fill: var(--series-1); } .dot.s2 { fill: var(--series-2); }
@@ -453,6 +555,12 @@ export function renderDashboard(report: Report, inputs: Inputs, meta: DashboardM
   const range = `${ymd(new Date(meta.sinceMs))} → ${ymd(new Date(meta.untilMs))}`;
   const history = meta.historyStart ? ` · history since ${ymd(new Date(meta.historyStart))}` : '';
 
+  // Weeks without a Claude source have no active days, so per-day benchmarks fall back to 5 workdays.
+  const ghost = (b: Benchmark): Ref => ({
+    label: b.label,
+    values: weeks.map((w) => weeklyValue(b, inputs.claude ? w : { activeDays: 5 })),
+  });
+
   const charts: string[] = [];
   if (inputs.claude) {
     charts.push(columnChart('Prompts', 'Prompts you typed into Claude Code, per week', labels, col('prompts'), fmtInt));
@@ -466,7 +574,7 @@ export function renderDashboard(report: Report, inputs: Inputs, meta: DashboardM
       stackedChart('API-equivalent cost', 'Tokens at API list prices, per week. Not your bill.', labels, [
         { name: 'Your sessions', values: yours, cls: 's1' },
         { name: 'Bot sessions', values: col('botCostUsd'), cls: 's2' },
-      ], fmtUsd),
+      ], fmtUsd, [ghost(BENCHMARKS.costAvg)]),
     );
   }
   if (inputs.prs) {
@@ -476,8 +584,8 @@ export function renderDashboard(report: Report, inputs: Inputs, meta: DashboardM
         ? stackedChart('Merged PRs', 'Your merged PRs per week, without promotion PRs', labels, [
           { name: 'GitHub', values: weeks.map((w) => (w.mergedPrs === null ? null : w.mergedPrs - (w.adoPrs ?? 0))), cls: 's1' },
           { name: 'Azure DevOps', values: ado, cls: 's2' },
-        ], fmtInt)
-        : columnChart('Merged PRs', 'Your merged PRs per week, without promotion PRs', labels, col('mergedPrs'), fmtInt),
+        ], fmtInt, [ghost(BENCHMARKS.prsDxMedian)])
+        : columnChart('Merged PRs', 'Your merged PRs per week, without promotion PRs', labels, col('mergedPrs'), fmtInt, [ghost(BENCHMARKS.prsDxMedian)]),
     );
     charts.push(lineChart('PR lead time', 'Median hours from PR opened to merged, per week', labels, [
       { name: 'Lead time p50', values: col('leadTimeP50Hours'), cls: 's1' },
@@ -490,7 +598,7 @@ export function renderDashboard(report: Report, inputs: Inputs, meta: DashboardM
     charts.push(columnChart('Commits', 'Your commits in local repos, per week', labels, col('commits'), fmtInt));
     charts.push(lineChart('AI-assisted commits', 'Share of commits with an AI Co-authored-by trailer', labels, [
       { name: 'AI-assisted share', values: col('aiCommitShare'), cls: 's1' },
-    ], fmtPct, 1));
+    ], fmtPct, 1, [ghost(BENCHMARKS.aiShareDx)]));
   }
 
   const projects = breakdownTable('Top projects (Claude Code)', report.projects, [
@@ -523,6 +631,7 @@ export function renderDashboard(report: Report, inputs: Inputs, meta: DashboardM
   <p>${esc(range)}${esc(history)} · generated ${esc(`${ymd(new Date(meta.untilMs))} ${new Date(meta.untilMs).toTimeString().slice(0, 5)}`)}</p>
 </header>
 ${tiles(weeks)}
+${compareTable(weeks)}
 <h2>Weekly trends</h2>
 <div class="grid2">
 ${inputs.claude ? calendar(meta.calendarPrompts ?? inputs.claude.prompts.map((p) => p.ts), meta) : ''}
@@ -535,6 +644,7 @@ ${charts.join('\n')}
   <li>Tiles compare the last 4 full weeks with the 4 weeks before. The last week in the charts is the current, partial week.</li>
   <li>Wall hours: time you worked with Claude; a gap over 15 minutes is a break. Agent hours: the same per session and subagent, summed.</li>
   <li>Bot sessions: sessions a script started through the Agent SDK.</li>
+  <li>Dashed marks are published benchmarks (src/benchmarks.ts), drawn per week. The cost benchmark is $13 × your active days that week.</li>
   ${report.promotionPrs ? `<li>${fmtInt(report.promotionPrs)} promotion PRs (for example develop → staging) are not counted: they move work that was already merged.</li>` : ''}
   ${report.total.adoPrs ? '<li>Lines changed come from GitHub only: Azure DevOps does not report them.</li>' : ''}
   <li>Metric definitions: docs/metrics-catalog.md.</li>

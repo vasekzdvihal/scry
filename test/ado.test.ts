@@ -170,3 +170,38 @@ describe('Azure DevOps source', () => {
     assert.equal(since, at('2026-12-06T00:00:00Z')); // Second sync: 3 days of overlap.
   });
 });
+
+describe('benchmarks', () => {
+  it('scales per-day benchmarks by active days and keeps weekly ones flat', async () => {
+    const { BENCHMARKS, weeklyValue } = await import('../src/benchmarks.ts');
+    assert.equal(weeklyValue(BENCHMARKS.costAvg, { activeDays: 4 }), 52);
+    assert.equal(weeklyValue(BENCHMARKS.costAvg, { activeDays: null }), null);
+    assert.equal(weeklyValue(BENCHMARKS.prsDxMedian, { activeDays: 0 }), 1.94);
+    for (const b of Object.values(BENCHMARKS)) assert.match(b.url, /^https:\/\//, b.id);
+  });
+
+  it('counts active days from your prompts', () => {
+    const prompt = (uuid: string, ts: string) => ({ uuid, ts: at(ts), sessionId: 's', project: 'p' });
+    const report = buildReport({
+      claude: {
+        prompts: [prompt('a', '2026-12-08T09:00:00'), prompt('b', '2026-12-08T18:00:00'), prompt('c', '2026-12-10T09:00:00')],
+        turns: [], prLinks: [], sessions: new Map(),
+      },
+    });
+    assert.equal(report.total.activeDays, 2);
+  });
+
+  it('shows a comparison table with ratios against the benchmarks', async () => {
+    const { renderDashboard } = await import('../src/dashboard.ts');
+    // Five weeks: the last is the partial current week and is left out.
+    const weeks = ['2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30'];
+    const prs = weeks.flatMap((w, i) =>
+      Array.from({ length: 4 }, (_, j) => pr({ url: `u${i}-${j}`, mergedAt: at(`${w}T12:00:00`), createdAt: at(`${w}T10:00:00`) })),
+    );
+    const inputs = { sinceMs: at('2026-11-02T00:00:00'), prs };
+    const html = renderDashboard(buildReport(inputs), inputs, { sinceMs: inputs.sinceMs, untilMs: at('2026-12-01T12:00:00'), historyStart: null });
+    assert.match(html, /How you compare/);
+    assert.match(html, /4\.0 \/ week<\/td><td class="num">1\.9 \/ week<\/td><td class="num">2\.1×/);
+    assert.match(html, /class="ref"/);
+  });
+});

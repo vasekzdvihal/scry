@@ -63,6 +63,7 @@ Each view is a separate module on top of the store. Pick metrics by ID from the 
 | V1 Terminal table ✅ | `scry report` | U1–U7, I1–I6, Q1, C1, C2, C8 |
 | V2 HTML dashboard ✅ | `scry dashboard`: tiles, weekly charts, breakdowns, table view. Light and dark mode, hover tooltips. | U1, U4, U5, I1, I3, I4, I6, Q1, C1, C8 |
 | V3 Activity calendar ✅ | Part of V2: 52-week heatmap of prompts per day | U11 |
+| Benchmarks (ghosts) ✅ | Part of V2: dashed benchmark marks on charts and a "How you compare" table. See the catalog. | I1, I3, C1 |
 | V4 "Wrapped" | Yearly or monthly story: top repos, records, longest streak, most expensive day | mixed |
 | V5 Status line | One line in the Claude Code status line or the Orca bar: today's prompts, agent hours, $ | U1, U5, C1 |
 | V6 Leverage card | Throughput vs. quality vs. cost on one card, framed like the DX AI framework | I1, Q1–Q3, C2, C4 |
