@@ -470,11 +470,19 @@ export function renderDashboard(report: Report, inputs: Inputs, meta: DashboardM
     );
   }
   if (inputs.prs) {
-    charts.push(columnChart('Merged PRs', 'Your PRs merged on GitHub, per week', labels, col('mergedPrs'), fmtInt));
+    const ado = col('adoPrs');
+    charts.push(
+      ado.some((v) => (v ?? 0) > 0)
+        ? stackedChart('Merged PRs', 'Your merged PRs per week, without promotion PRs', labels, [
+          { name: 'GitHub', values: weeks.map((w) => (w.mergedPrs === null ? null : w.mergedPrs - (w.adoPrs ?? 0))), cls: 's1' },
+          { name: 'Azure DevOps', values: ado, cls: 's2' },
+        ], fmtInt)
+        : columnChart('Merged PRs', 'Your merged PRs per week, without promotion PRs', labels, col('mergedPrs'), fmtInt),
+    );
     charts.push(lineChart('PR lead time', 'Median hours from PR opened to merged, per week', labels, [
       { name: 'Lead time p50', values: col('leadTimeP50Hours'), cls: 's1' },
     ], fmtHours));
-    charts.push(lineChart('Fix-PR share', 'Merged PRs titled fix / revert: a rework proxy', labels, [
+    charts.push(lineChart('Fix-PR share', 'Merged PRs with a fix / revert title or branch: a rework proxy', labels, [
       { name: 'Fix-PR share', values: col('fixPrShare'), cls: 's1' },
     ], fmtPct, 1));
   }
@@ -527,6 +535,8 @@ ${charts.join('\n')}
   <li>Tiles compare the last 4 full weeks with the 4 weeks before. The last week in the charts is the current, partial week.</li>
   <li>Wall hours: time you worked with Claude; a gap over 15 minutes is a break. Agent hours: the same per session and subagent, summed.</li>
   <li>Bot sessions: sessions a script started through the Agent SDK.</li>
+  ${report.promotionPrs ? `<li>${fmtInt(report.promotionPrs)} promotion PRs (for example develop → staging) are not counted: they move work that was already merged.</li>` : ''}
+  ${report.total.adoPrs ? '<li>Lines changed come from GitHub only: Azure DevOps does not report them.</li>' : ''}
   <li>Metric definitions: docs/metrics-catalog.md.</li>
   ${unknown}
 </ul>

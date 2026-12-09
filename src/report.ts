@@ -64,12 +64,14 @@ export function renderReport(report: Report, range: string): string {
     ['Merged PRs', (b) => compact(b.mergedPrs)],
     ['Lines', (b) => compact(b.linesChanged)],
   ]);
+  if (report.promotionPrs) out += `\n${report.promotionPrs} promotion PRs are not counted.\n`;
   if (report.unknownModels.length) {
     out += `\nNo price for: ${report.unknownModels.join(', ')} (cost counts them as $0).\n`;
   }
   out +=
     '\nSessions = ones you started. Auto = sessions a script or bot started through the Agent SDK.' +
     '\nWall h = time you worked with Claude (gaps over 15 min are breaks). Agent h = the same per session and subagent, summed.' +
-    '\nAPI $ = API-list-price equivalent, not your bill. Bot $ = the part spent by Auto sessions. Fix PRs = titles that start with fix/revert (rework proxy).\n';
+    '\nAPI $ = API-list-price equivalent, not your bill. Bot $ = the part spent by Auto sessions. Fix PRs = fix/revert in the title or branch (rework proxy).' +
+    '\nMerged PRs = GitHub and Azure DevOps, without promotion PRs (develop → staging and similar). Lines = GitHub only.\n';
   return out;
 }

@@ -70,7 +70,7 @@ describe('store', () => {
     store.setMeta('k', 'v1');
     store.setMeta('k', 'v2');
     assert.equal(store.getMeta('k'), 'v2');
-    assert.equal(store.getMeta('schema_version'), '1');
+    assert.equal(store.getMeta('schema_version'), '2');
   });
 });
 

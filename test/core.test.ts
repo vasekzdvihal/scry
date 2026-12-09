@@ -4,7 +4,7 @@ import { buildReport } from '../src/metrics.ts';
 import { costOf, emptyUsage, normalizeModel } from '../src/pricing.ts';
 import { TranscriptCollector, projectFromCwd } from '../src/sources/claude.ts';
 import { isAiCoAuthor, parseLog } from '../src/sources/git.ts';
-import type { PullRequest } from '../src/sources/github.ts';
+import type { PullRequest } from '../src/sources/pr.ts';
 import { MINUTE_MS, activeMsByKey, percentile, weekStart } from '../src/time.ts';
 
 const at = (iso: string): number => new Date(iso).getTime();
@@ -128,7 +128,7 @@ describe('git', () => {
 
 describe('metrics', () => {
   const pr = (title: string, createdAt: string, mergedAt: string): PullRequest => ({
-    repo: 'me/r', number: 1, title, url: '', createdAt: at(createdAt), mergedAt: at(mergedAt),
+    host: 'github', repo: 'me/r', number: 1, title, url: '', branch: null, createdAt: at(createdAt), mergedAt: at(mergedAt),
     additions: 10, deletions: 5, changedFiles: 1, commits: 1,
   });
 

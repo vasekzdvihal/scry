@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { ClaudeData, PrLink, Prompt, SessionInfo, Turn } from './sources/claude.ts';
 import type { Commit } from './sources/git.ts';
-import type { PullRequest } from './sources/github.ts';
+import type { PullRequest } from './sources/pr.ts';
 
 /**
  * Local history in SQLite (~/.scry/scry.db). Sources write normalized events;
@@ -17,7 +17,7 @@ import type { PullRequest } from './sources/github.ts';
 
 export const DEFAULT_DB = path.join(os.homedir(), '.scry', 'scry.db');
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -41,11 +41,10 @@ CREATE TABLE IF NOT EXISTS turns (
 CREATE INDEX IF NOT EXISTS turns_ts ON turns (ts);
 CREATE TABLE IF NOT EXISTS pr_links (url TEXT PRIMARY KEY, ts INTEGER NOT NULL, repo TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS prs (
-  url TEXT PRIMARY KEY, repo TEXT NOT NULL, number INTEGER NOT NULL, title TEXT NOT NULL,
-  created_at INTEGER NOT NULL, merged_at INTEGER NOT NULL, additions INTEGER NOT NULL,
-  deletions INTEGER NOT NULL, changed_files INTEGER NOT NULL, commits INTEGER NOT NULL
+  url TEXT PRIMARY KEY, host TEXT NOT NULL, repo TEXT NOT NULL, number INTEGER NOT NULL,
+  title TEXT NOT NULL, branch TEXT, created_at INTEGER NOT NULL, merged_at INTEGER NOT NULL,
+  additions INTEGER, deletions INTEGER, changed_files INTEGER, commits INTEGER
 );
-CREATE INDEX IF NOT EXISTS prs_merged_at ON prs (merged_at);
 CREATE TABLE IF NOT EXISTS commits (
   hash TEXT PRIMARY KEY, repo TEXT NOT NULL, ts INTEGER NOT NULL, subject TEXT NOT NULL,
   ai_assisted INTEGER NOT NULL
@@ -53,9 +52,32 @@ CREATE TABLE IF NOT EXISTS commits (
 CREATE INDEX IF NOT EXISTS commits_ts ON commits (ts);
 `;
 
+/** Indexes on tables that a migration may rebuild: created after migrations run. */
+const INDEXES = 'CREATE INDEX IF NOT EXISTS prs_merged_at ON prs (merged_at);';
+
+/**
+ * v1 → v2: prs gets `host` and `branch`, and line counts become nullable
+ * (Azure DevOps does not report them). Old rows are GitHub PRs. The GitHub sync
+ * mark is cleared, so the next sync fetches the branch for the backfill range.
+ */
+const MIGRATE_V2 = `
+ALTER TABLE prs RENAME TO prs_v1;
+DROP INDEX IF EXISTS prs_merged_at;
+CREATE TABLE prs (
+  url TEXT PRIMARY KEY, host TEXT NOT NULL, repo TEXT NOT NULL, number INTEGER NOT NULL,
+  title TEXT NOT NULL, branch TEXT, created_at INTEGER NOT NULL, merged_at INTEGER NOT NULL,
+  additions INTEGER, deletions INTEGER, changed_files INTEGER, commits INTEGER
+);
+INSERT INTO prs (url, host, repo, number, title, branch, created_at, merged_at, additions, deletions, changed_files, commits)
+  SELECT url, 'github', repo, number, title, NULL, created_at, merged_at, additions, deletions, changed_files, commits FROM prs_v1;
+DROP TABLE prs_v1;
+DELETE FROM meta WHERE key = 'github_synced_at';
+`;
+
 type Row = Record<string, string | number | null>;
 const num = (v: unknown): number => Number(v);
 const str = (v: unknown): string => String(v);
+const numOrNull = (v: unknown): number | null => (v == null ? null : Number(v));
 
 export class Store {
   readonly db: DatabaseSync;
@@ -65,11 +87,15 @@ export class Store {
     this.db = new DatabaseSync(file);
     this.db.exec('PRAGMA journal_mode = WAL;');
     this.db.exec(SCHEMA);
-    const version = this.getMeta('schema_version');
-    if (version && Number(version) > SCHEMA_VERSION) {
+    const version = Number(this.getMeta('schema_version') ?? SCHEMA_VERSION);
+    if (version > SCHEMA_VERSION) {
       throw new Error(`Database schema ${version} is newer than this scry (${SCHEMA_VERSION}). Update scry.`);
     }
-    this.setMeta('schema_version', String(SCHEMA_VERSION));
+    this.transaction(() => {
+      if (version < 2) this.db.exec(MIGRATE_V2);
+      this.setMeta('schema_version', String(SCHEMA_VERSION));
+    });
+    this.db.exec(INDEXES);
   }
 
   close(): void {
@@ -155,13 +181,14 @@ export class Store {
 
   savePrs(prs: readonly PullRequest[]): void {
     const stmt = this.db.prepare(`
-      INSERT INTO prs (url, repo, number, title, created_at, merged_at, additions, deletions, changed_files, commits)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(url) DO UPDATE SET title = excluded.title, additions = excluded.additions,
-        deletions = excluded.deletions, changed_files = excluded.changed_files, commits = excluded.commits`);
+      INSERT INTO prs (url, host, repo, number, title, branch, created_at, merged_at, additions, deletions, changed_files, commits)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(url) DO UPDATE SET title = excluded.title, branch = excluded.branch, merged_at = excluded.merged_at,
+        additions = excluded.additions, deletions = excluded.deletions, changed_files = excluded.changed_files,
+        commits = excluded.commits`);
     this.transaction(() => {
       for (const p of prs) {
-        stmt.run(p.url, p.repo, p.number, p.title, p.createdAt, p.mergedAt, p.additions, p.deletions, p.changedFiles, p.commits);
+        stmt.run(p.url, p.host, p.repo, p.number, p.title, p.branch, p.createdAt, p.mergedAt, p.additions, p.deletions, p.changedFiles, p.commits);
       }
     });
   }
@@ -216,15 +243,17 @@ export class Store {
   loadPrs(sinceMs: number, untilMs: number): PullRequest[] {
     return (this.db.prepare('SELECT * FROM prs WHERE merged_at >= ? AND merged_at < ?').all(sinceMs, untilMs) as Row[]).map((r) => ({
       url: str(r.url),
+      host: str(r.host) === 'ado' ? 'ado' : 'github',
       repo: str(r.repo),
       number: num(r.number),
       title: str(r.title),
+      branch: r.branch == null ? null : str(r.branch),
       createdAt: num(r.created_at),
       mergedAt: num(r.merged_at),
-      additions: num(r.additions),
-      deletions: num(r.deletions),
-      changedFiles: num(r.changed_files),
-      commits: num(r.commits),
+      additions: numOrNull(r.additions),
+      deletions: numOrNull(r.deletions),
+      changedFiles: numOrNull(r.changed_files),
+      commits: numOrNull(r.commits),
     }));
   }
 

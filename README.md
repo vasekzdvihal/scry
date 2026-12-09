@@ -12,7 +12,7 @@ It follows the [DX AI Measurement Framework](https://getdx.com/ai-measurement-fr
 
 ## Quick start
 
-Requires Node 22.18 or later (it runs TypeScript directly) and, for PR data, the `gh` CLI with a login.
+Requires Node 22.18 or later (it runs TypeScript directly). For PR data: the `gh` CLI with a login, and optionally Azure DevOps (see below).
 
 ```bash
 pnpm install
@@ -21,10 +21,10 @@ pnpm start dashboard --open      # sync, then an HTML dashboard of the last 26 w
 pnpm start sync                  # only sync
 pnpm start --days 90 --json out/snapshot.json
 pnpm start --no-sync             # only the data already in the store
-pnpm start --skip github         # no network
+pnpm start --skip github,ado     # no network
 ```
 
-The first sync reads every transcript and fetches a year of GitHub PRs and git commits (`--backfill-days`). That takes about a minute. Later syncs read only new transcript lines and the last few days of PRs and commits, so they take a few seconds.
+The first sync reads every transcript and fetches a year of PRs and git commits (`--backfill-days`). That takes about a minute. Later syncs read only new transcript lines and the last few days of PRs and commits, so they take a few seconds.
 
 **History store.** Data goes into `~/.scry/scry.db` (SQLite, built into Node). Claude Code deletes transcripts after 30 days by default (`cleanupPeriodDays`). Run a sync at least every few weeks to keep the history. A daily sync is best.
 
@@ -41,20 +41,30 @@ Example columns:
 | Parallel | Agent h ÷ Wall h |
 | API $ / Bot $ | What the tokens would cost at API list prices, and the part spent by Auto sessions. This is not your subscription bill. |
 | Claude PRs | PRs that Claude Code opened |
-| Merged PRs, Lead p50 h, Lines | Your merged GitHub PRs, median open → merge time, lines changed |
+| Merged PRs, Lead p50 h, Lines | Your merged PRs on GitHub and Azure DevOps, median open → merge time, lines changed (GitHub only). Promotion PRs (develop → staging and similar) are not counted. |
 | Commits, AI commits | Your local commits, and the share with an AI `Co-authored-by` trailer |
-| Fix PRs | Share of merged PRs titled fix/revert. A rework proxy. |
+| Fix PRs | Share of merged PRs with fix/revert in the title or source branch. A rework proxy. |
 | $ / PR | API $ ÷ merged PRs |
 
 ## Data sources
 
-All reads are local or go through your own `gh` login. Nothing is uploaded. The store and the dashboard stay on your machine (`out/` is gitignored).
+All reads are local or go through your own `gh` login and Azure DevOps token. Nothing is uploaded. The store and the dashboard stay on your machine (`out/` is gitignored).
 
 | Source | Where |
 |---|---|
 | Claude Code transcripts | `~/.claude/projects/**/*.jsonl` (`--claude-dir`) |
 | GitHub | `gh api graphql`: PRs you authored, on all orgs |
+| Azure DevOps | REST API: completed PRs you created, in all projects of one collection or organization. Optional. |
 | Git | Repos under `~/source` (`--roots`). Author = each repo's `user.email`. |
+
+### Azure DevOps setup
+
+scry finds the server and the token (PAT) in this order:
+
+1. The environment variables `AZURE_DEVOPS_BASE_URL` (collection or organization URL, for example `https://dev.azure.com/my-org`) and `AZURE_DEVOPS_PAT`.
+2. The config of [@vasekzdvihal/azure-devops-mcp](https://www.npmjs.com/package/@vasekzdvihal/azure-devops-mcp): the URL from `~/.config/azure-devops-mcp/config.json` and the PAT from the macOS keychain. macOS asks once for access to the keychain item. Click **Always Allow**.
+
+If neither is set, the sync skips Azure DevOps. The PAT needs the **Code (Read)** scope only. Azure DevOps does not report lines changed, so the Lines column counts GitHub PRs only.
 
 ## Docs
 
