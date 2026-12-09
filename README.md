@@ -43,7 +43,7 @@ Example columns:
 | Claude PRs | PRs that Claude Code opened |
 | Merged PRs, Lead p50 h, Lines | Your merged PRs on GitHub and Azure DevOps, median open → merge time, lines changed (GitHub only). Promotion PRs (develop → staging and similar) are not counted. |
 | Commits, AI commits | Your local commits, and the share with an AI `Co-authored-by` trailer |
-| Fix PRs | Share of merged PRs with fix/revert in the title or source branch. A rework proxy. |
+| Fix PRs | Share of merged PRs with fix/revert in the title or source branch (on Azure DevOps, `hotfix-` branches do not count). A rework proxy. |
 | $ / PR | API $ ÷ merged PRs |
 
 ## Data sources
