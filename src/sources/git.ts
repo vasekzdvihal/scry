@@ -76,7 +76,7 @@ export async function commitsIn(repo: string, sinceIso: string, untilIso: string
   const format = ['%H', '%aI', '%s', '%(trailers:key=Co-authored-by,valueonly,separator=%x2C)'].join('%x1f') + '%x1e';
   const { stdout } = await run(
     'git',
-    ['-C', repo, 'log', '--all', '--no-merges', `--author=${email}`, `--since=${sinceIso}`, `--until=${untilIso}`, `--format=${format}`],
+    ['-C', repo, 'log', '--all', '--no-merges', '--fixed-strings', `--author=<${email}>`, `--since=${sinceIso}`, `--until=${untilIso}`, `--format=${format}`],
     { maxBuffer: 64 * 1024 * 1024 },
   );
   return parseLog(path.basename(repo), stdout);

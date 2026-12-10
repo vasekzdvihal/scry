@@ -36,8 +36,9 @@ const shortDate = (weekYmd: string): string => {
 };
 type Fmt = (n: number) => string;
 const fmtInt: Fmt = (n) => compact(n);
-const fmtHours: Fmt = (n) => (Number.isInteger(n) || n >= 10 ? String(Math.round(n)) : n.toFixed(1));
-const fmtUsd: Fmt = (n) => (n >= 1000 ? `$${compact(n)}` : `$${Math.round(n)}`);
+// Small values keep two decimals: a 0.25 axis tick must not print as 0.3.
+const fmtHours: Fmt = (n) => (n >= 10 ? String(Math.round(n)) : String(Number(n.toFixed(n < 1 ? 2 : 1))));
+const fmtUsd: Fmt = (n) => (n >= 1000 ? `$${compact(n)}` : n < 10 ? `$${Number(n.toFixed(2))}` : `$${Math.round(n)}`);
 const fmtPct: Fmt = (n) => `${Math.round(n * 100)}%`;
 
 /** Round axis maximum and step: 1, 2, 2.5 or 5 × 10^n, about four ticks. */
@@ -187,7 +188,7 @@ function stackedChart(
   const f = frame(labels, Math.max(0, refMax(refs), ...totals), fmt);
   const base = f.y(0);
   const w = barWidth(f.band);
-  labels.forEach((label, i) => {
+  labels.forEach((_, i) => {
     const cx = f.x(i);
     const a = series[0].values[i] ?? 0;
     const b = series[1].values[i] ?? 0;

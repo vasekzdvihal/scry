@@ -2,7 +2,7 @@ import { costOf, priceOf, totalTokens } from './pricing.ts';
 import type { ClaudeData } from './sources/claude.ts';
 import type { Commit } from './sources/git.ts';
 import { type PullRequest, isFixPr, isPromotionPr } from './sources/pr.ts';
-import { HOUR_MS, MINUTE_MS, activeMsByKey, percentile, weekStart, ymd } from './time.ts';
+import { activeMsByKey, HOUR_MS, MINUTE_MS, nextWeek, percentile, weekStart, ymd } from './time.ts';
 
 /** A gap longer than this between two events counts as a break (WakaTime uses 15 min). */
 export const ACTIVITY_TIMEOUT_MS = 15 * MINUTE_MS;
@@ -10,6 +10,8 @@ export const ACTIVITY_TIMEOUT_MS = 15 * MINUTE_MS;
 export interface Inputs {
   /** Range start. Sessions that began before it are not counted again. */
   sinceMs?: number;
+  /** Range end. With `sinceMs`, every week in the range gets a row, also a week with no events. */
+  untilMs?: number;
   claude?: ClaudeData;
   prs?: PullRequest[];
   commits?: Commit[];
@@ -234,6 +236,15 @@ export function buildReport(inputs: Inputs): Report {
         if (cm.aiAssisted) b.aiCommits++;
       });
     }
+  }
+
+  // A quiet week is a row of zeros, not a missing row: charts keep their spacing and
+  // "the last 4 weeks" stays 4 calendar weeks.
+  const keys = [...weeks.keys()].sort();
+  const first = inputs.sinceMs !== undefined ? weekStart(inputs.sinceMs) : keys[0];
+  const last = inputs.untilMs !== undefined ? weekStart(inputs.untilMs) : keys.at(-1);
+  if (first && last) {
+    for (let key = first; key <= last; key = nextWeek(key)) if (!weeks.has(key)) weeks.set(key, emptyBucket());
   }
 
   return {

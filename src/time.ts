@@ -16,6 +16,18 @@ export function weekStart(ts: number): string {
   return ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() - sinceMonday));
 }
 
+/** The Monday one week after `weekKey` (a YYYY-MM-DD Monday). DST-safe. */
+export function nextWeek(weekKey: string): string {
+  const [y, m, d] = weekKey.split('-').map(Number) as [number, number, number];
+  return ymd(new Date(y, m - 1, d + 7));
+}
+
+/** Local midnight `days` calendar days before `ts`. DST-safe. */
+export function daysBefore(ts: number, days: number): number {
+  const d = new Date(ts);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - days).getTime();
+}
+
 /**
  * WakaTime-style active time: add every gap between consecutive events that is
  * at most `timeoutMs`. Longer gaps count as a break. Each gap is credited to the

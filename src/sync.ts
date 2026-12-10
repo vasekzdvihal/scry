@@ -7,15 +7,16 @@ import type { PullRequest } from './sources/pr.ts';
 import type { Store } from './store.ts';
 import { DAY_MS, ymd } from './time.ts';
 
-export type Source = 'claude' | 'github' | 'ado' | 'git';
+export const SOURCES = ['claude', 'github', 'ado', 'git'] as const;
+export type Source = (typeof SOURCES)[number];
 
 export interface SyncOptions {
   claudeDir: string;
   roots: readonly string[];
   skip: ReadonlySet<string>;
-  /** Start date for GitHub and git when there is no earlier sync, or to force a backfill. */
+  /** Start date for PRs and git when there is no earlier sync, or to force a backfill. */
   since?: Date;
-  /** Days to fetch on a first sync without `since`. */
+  /** Days to fetch on a first sync without `since`. Git reads this window on every sync. */
   backfillDays: number;
   log: (msg: string) => void;
 }
@@ -101,8 +102,13 @@ export async function syncAdo(store: Store, opts: SyncOptions, now = Date.now(),
   return `${prs.length} merged PRs since ${ymd(since)}`;
 }
 
+/**
+ * Git reads the whole backfill window on every sync (about a second for a year
+ * of 40 repos). A watermark would miss a repo cloned later and commits fetched
+ * from another machine days after they were made. Inserts are idempotent.
+ */
 export async function syncGit(store: Store, opts: SyncOptions, now = Date.now()): Promise<string> {
-  const since = startFrom(store, 'git_synced_at', opts, now);
+  const since = opts.since ?? new Date(now - opts.backfillDays * DAY_MS);
   const { commits, repos } = await collectCommits(opts.roots, since.toISOString(), new Date(now).toISOString());
   store.saveCommits(commits);
   store.setMeta('git_synced_at', new Date(now).toISOString());

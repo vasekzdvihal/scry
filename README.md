@@ -24,7 +24,7 @@ pnpm start --no-sync             # only the data already in the store
 pnpm start --skip github,ado     # no network
 ```
 
-The first sync reads every transcript and fetches a year of PRs and git commits (`--backfill-days`). That takes about a minute. Later syncs read only new transcript lines and the last few days of PRs and commits, so they take a few seconds.
+The first sync reads every transcript and fetches a year of PRs and git commits (`--backfill-days`). That takes about a minute. Later syncs read only new transcript lines and the last few days of PRs, so they take a few seconds. Local git is cheap, so every sync reads its whole backfill window again.
 
 **History store.** Data goes into `~/.scry/scry.db` (SQLite, built into Node). Claude Code deletes transcripts after 30 days by default (`cleanupPeriodDays`). Run a sync at least every few weeks to keep the history. A daily sync is best.
 
@@ -71,6 +71,7 @@ If neither is set, the sync skips Azure DevOps. The PAT needs the **Code (Read)*
 - [Metrics catalog](docs/metrics-catalog.md): every metric, with framework, source and status
 - [Plan](docs/plan.md): phases, planned views, open decisions
 - [Research](docs/research.md): the frameworks and why a PR count alone is not enough
+- [Changelog](CHANGELOG.md): what each version added
 
 ## Development
 
