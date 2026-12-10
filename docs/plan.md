@@ -78,6 +78,11 @@ Each view is a separate module on top of the store. Pick metrics by ID from the 
 ### Phase 5: project hygiene
 
 - [ ] Apply the personal JS/TS baseline: ESLint config, pre-commit hook, GitHub Actions CI
+- [ ] Minor findings left from the POC review:
+  - A broken Azure DevOps `config.json` (no `baseUrl`) fails with "Invalid URL". Check it and say what is wrong.
+  - The transcript reader loads the whole unread part of a file. Read in chunks, for very large first syncs.
+  - A transcript that is rewritten with the same size is not read again. This is rare.
+  - The table helper and the breakdown columns exist in both `report.ts` and `dashboard.ts`. The three PR and git sync steps repeat the same pattern.
 - [ ] Publish as a CLI (`npx scry`) if it proves useful
 
 ## Decisions

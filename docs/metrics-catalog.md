@@ -97,13 +97,13 @@ This group replaces WakaTime's "time in editor".
 
 Published numbers that the dashboard draws as dashed marks and lists under "How you compare". They live in `src/benchmarks.ts` with source, date and definition.
 
-| Benchmark | Value | Compared with | Source | Checked |
+| Benchmark | Value | Compared with | Source | As of |
 |---|---|---|---|---|
-| DX median PRs per engineer | 1.94 / week | I1 | [DX Q2 2026](https://getdx.com/news/dx-releases-q2-2026-state-of-ai-impact-in-engineering-report/), 500+ orgs | 2026-12 |
-| LinearB elite PR merge rate | 2.6 / week (top 10%; good 1.9, fair 1.3) | I1 | [LinearB 2026](https://linearb.io/resources/ai-engineering-productivity-gap), 253 orgs | 2026-12 |
+| DX median PRs per engineer | 1.94 / week | I1 | [DX Q2 2026](https://getdx.com/news/dx-releases-q2-2026-state-of-ai-impact-in-engineering-report/), 500+ orgs | 2026-07 |
+| LinearB elite PR merge rate | 2.6 / week (top 10%; good 1.9, fair 1.3) | I1 | [LinearB 2026](https://linearb.io/resources/ai-engineering-productivity-gap), 253 orgs | 2026-05 |
 | Claude Code average cost | $13 / active day | C1 ÷ U11 | [Claude Code docs](https://code.claude.com/docs/en/costs) | 2026-12 |
 | Claude Code cost, 90% of users below | $30 / active day | C1 ÷ U11 | [Claude Code docs](https://code.claude.com/docs/en/costs) | 2026-12 |
-| DX AI-written share of code | 52.7% | I3 (different measure) | [DX Q2 2026](https://getdx.com/news/dx-releases-q2-2026-state-of-ai-impact-in-engineering-report/) | 2026-12 |
+| DX AI-written share of code | 52.7% | I3 (different measure) | [DX Q2 2026](https://getdx.com/news/dx-releases-q2-2026-state-of-ai-impact-in-engineering-report/) | 2026-07 |
 
 Not added yet, because no primary number was found:
 - **Lead time and rework rate:** the DORA 2025 buckets are only in the full report, which is not on dora.dev.

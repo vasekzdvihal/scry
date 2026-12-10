@@ -8,8 +8,8 @@ import { renderDashboard } from './dashboard.ts';
 import { type Inputs, buildReport } from './metrics.ts';
 import { renderReport } from './report.ts';
 import { DEFAULT_DB, Store } from './store.ts';
-import { type SyncOptions, sync } from './sync.ts';
-import { DAY_MS, weekStart, ymd } from './time.ts';
+import { SOURCES, type SyncOptions, sync } from './sync.ts';
+import { DAY_MS, daysBefore, weekStart, ymd } from './time.ts';
 
 const HELP = `scry — personal engineering metrics for agent-driven work
 
@@ -20,7 +20,7 @@ Usage:
 
 Options:
   --days <n>            Range in days (report: 30, dashboard: 182)
-  --since <date>        Start date YYYY-MM-DD. With sync: re-fetch PRs and commits from this date.
+  --since <date>        Start date YYYY-MM-DD. With sync: re-fetch PRs (GitHub, Azure DevOps) and commits from this date.
   --no-sync             Use only the data already in the store
   --skip <list>         Sources to skip: claude,github,ado,git
   --backfill-days <n>   First sync: how far back to fetch PRs and commits (default 365)
@@ -39,11 +39,6 @@ function parseDate(value: string): Date {
   const d = new Date(`${value}T00:00:00`);
   if (Number.isNaN(d.getTime())) throw new Error(`Bad date: ${value} (use YYYY-MM-DD).`);
   return d;
-}
-
-function startOfDay(ms: number): number {
-  const d = new Date(ms);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }
 
 async function main(): Promise<void> {
@@ -76,6 +71,8 @@ async function main(): Promise<void> {
   if (!(days > 0) || !(backfillDays > 0)) throw new Error('--days and --backfill-days must be positive numbers.');
   const since = values.since ? parseDate(values.since) : undefined;
   const skip = new Set(values.skip.split(',').map((s) => s.trim()).filter(Boolean));
+  const unknown = [...skip].filter((s) => !(SOURCES as readonly string[]).includes(s));
+  if (unknown.length) throw new Error(`Unknown --skip source: ${unknown.join(', ')} (use ${SOURCES.join(', ')}).`);
 
   const store = new Store(values.db);
   try {
@@ -83,15 +80,17 @@ async function main(): Promise<void> {
       const opts: SyncOptions = { claudeDir: values['claude-dir'], roots: values.roots.split(','), skip, backfillDays, log };
       // Only `scry sync --since` re-fetches history; for report and dashboard, --since is the view range.
       if (command === 'sync' && since) opts.since = since;
-      await sync(store, opts);
+      const ok = await sync(store, opts);
+      // A scheduled sync must fail loudly, or the history gap grows unnoticed.
+      if (SOURCES.some((s) => !skip.has(s) && !ok.has(s))) process.exitCode = 1;
     }
     if (command === 'sync') return;
 
     const untilMs = Date.now();
-    let sinceMs = since ? since.getTime() : startOfDay(untilMs - days * DAY_MS);
+    let sinceMs = since ? since.getTime() : daysBefore(untilMs, days);
     if (command === 'dashboard') sinceMs = parseDate(weekStart(sinceMs)).getTime(); // Whole weeks.
 
-    const inputs: Inputs = { sinceMs };
+    const inputs: Inputs = { sinceMs, untilMs };
     if (!skip.has('claude')) inputs.claude = store.loadClaude(sinceMs, untilMs);
     if (!skip.has('github') || !skip.has('ado')) inputs.prs = store.loadPrs(sinceMs, untilMs).filter((p) => !skip.has(p.host));
     if (!skip.has('git')) inputs.commits = store.loadCommits(sinceMs, untilMs);

@@ -53,7 +53,9 @@ CREATE INDEX IF NOT EXISTS commits_ts ON commits (ts);
 `;
 
 /** Indexes on tables that a migration may rebuild: created after migrations run. */
-const INDEXES = 'CREATE INDEX IF NOT EXISTS prs_merged_at ON prs (merged_at);';
+const INDEXES = `
+CREATE INDEX IF NOT EXISTS prs_merged_at ON prs (merged_at);
+CREATE INDEX IF NOT EXISTS turns_project ON turns (project);`;
 
 /**
  * v1 → v2: prs gets `host` and `branch`, and line counts become nullable
